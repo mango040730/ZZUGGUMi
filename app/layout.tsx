@@ -7,7 +7,7 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'ZZuGGUMi',
+  title: 'ZZUGGUMi',
   description: 'Realtime fashion reaction app',
   generator: 'v0.app',
   icons: {
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: 'ZZuGGUMi',
+    title: 'ZZUGGUMi',
     statusBarStyle: 'default',
   },
 }
