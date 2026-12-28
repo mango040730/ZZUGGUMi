@@ -1,19 +1,22 @@
 "use client"
 
-import { Camera } from "lucide-react"
+import { Icon } from "@/components/common/icon"
 
 interface CameraButtonProps {
   onClick?: () => void
 }
 
+// Figma home "Frame 55": 40×40 주황 원, 아이콘 24, 하단에서 40px
 export function CameraButton({ onClick }: CameraButtonProps) {
   return (
     <button
+      type="button"
       onClick={onClick}
-      className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[72px] h-[72px] bg-[#FF6200] rounded-full flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
-      aria-label="Upload outfit"
+      className="absolute left-1/2 -translate-x-1/2 z-30 p-2 rounded-full bg-brand transition-[background-color,transform] duration-150 hover:bg-brand-hover active:bg-brand-pressed active:scale-90 outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2"
+      style={{ bottom: "max(40px, calc(env(safe-area-inset-bottom) + 16px))" }}
+      aria-label="사진 찍기"
     >
-      <Camera className="w-12 h-12 text-white" strokeWidth={2} />
+      <Icon name="camera-white" />
     </button>
   )
 }

@@ -1,6 +1,7 @@
 "use client"
 
-import { X, RefreshCw, Camera } from "lucide-react"
+import { X } from "lucide-react"
+import { Icon } from "@/components/common/icon"
 import { useEffect, useRef, useState } from "react"
 
 interface CameraScreenProps {
@@ -17,7 +18,10 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment")
 
   const [zoomLevel, setZoomLevel] = useState<number>(1)
-  const zoomLevels = [1, 2, 3]
+  // 0.5x는 기기 카메라가 광각 줌(zoom constraint)을 지원할 때만 보여준다
+  const [supportsUltraWide, setSupportsUltraWide] = useState(false)
+  const [isUltraWide, setIsUltraWide] = useState(false)
+  const zoomLevels = supportsUltraWide ? [0.5, 1, 2, 3] : [1, 2, 3]
 
   const initialDistance = useRef<number | null>(null)
   const initialZoom = useRef<number>(1)
@@ -33,6 +37,8 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
       }
       setIsReady(false)
       setIsLandscapeStream(false)
+      setSupportsUltraWide(false)
+      setIsUltraWide(false)
 
       try {
         // height 제약을 제거해 Safari가 망원(2x) 렌즈 대신 광각(1x) 렌즈를 선택하도록 한다.
@@ -44,6 +50,10 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
         })
 
         streamRef.current = stream
+
+        const track = stream.getVideoTracks()[0]
+        const caps = track?.getCapabilities?.() as (MediaTrackCapabilities & { zoom?: { min: number } }) | undefined
+        if (caps?.zoom && caps.zoom.min <= 0.5) setSupportsUltraWide(true)
 
         if (videoRef.current) {
           videoRef.current.srcObject = stream
@@ -86,7 +96,8 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
 
     if (!video || !canvas || !container) return
 
-    const targetAspect = 22 / 29
+    // Figma 사진 카드 비율 350×640
+    const targetAspect = 350 / 640
     const ctx = canvas.getContext("2d")
     if (!ctx) return
 
@@ -145,6 +156,23 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
     onCapture(imageData)
   }
 
+  const selectZoom = async (level: number) => {
+    const track = streamRef.current?.getVideoTracks()[0]
+    const wantUltraWide = level < 1
+    if (track && (wantUltraWide || isUltraWide)) {
+      try {
+        await track.applyConstraints({ advanced: [{ zoom: wantUltraWide ? level : 1 } as MediaTrackConstraintSet] })
+        setIsUltraWide(wantUltraWide)
+      } catch (e) {
+        console.error(e)
+      }
+    }
+    setZoomLevel(wantUltraWide ? 1 : level)
+  }
+
+  const isZoomSelected = (level: number) =>
+    level < 1 ? isUltraWide : !isUltraWide && Math.abs(zoomLevel - level) < 0.1
+
   const toggleCamera = () => {
     setFacingMode(prev => prev === "environment" ? "user" : "environment")
     setZoomLevel(1)
@@ -201,7 +229,7 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
     >
-      <div className="absolute inset-0 w-full h-full bg-zinc-900">
+      <div className="absolute inset-0 w-full h-full bg-black">
         {error ? (
           <div className="absolute inset-0 flex items-center justify-center">
             <p className="text-white text-center px-8 text-sm">{error}</p>
@@ -223,55 +251,56 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
         <div className="p-4 flex justify-end items-center pointer-events-auto">
           <button
             onClick={handleClose}
-            className="w-10 h-10 flex items-center justify-center bg-black/20 rounded-full backdrop-blur-md"
-            aria-label="Close camera"
+            className="w-10 h-10 flex items-center justify-center bg-black/20 rounded-full backdrop-blur-md transition-[background-color,transform] duration-150 hover:bg-black/35 active:bg-black/50 active:scale-95"
+            aria-label="카메라 닫기"
           >
             <X className="w-6 h-6 text-white" strokeWidth={1.5} />
           </button>
         </div>
 
-        <div className="flex flex-col w-full pointer-events-auto">
-
-          <div className="flex justify-center mb-6">
-            <div className="flex items-center gap-4 px-5 py-2 bg-black/40 backdrop-blur-md rounded-full shadow-lg">
-              {zoomLevels.map((level) => (
+        <div
+          className="relative flex flex-col items-center gap-5 w-full pointer-events-auto"
+          style={{ paddingBottom: "max(40px, calc(env(safe-area-inset-bottom) + 16px))" }}
+        >
+          {/* Figma "Frame 81": 반투명 흰색 알약, label-large */}
+          <div className="flex items-center justify-center gap-2 px-6 py-2 rounded-full bg-white/50 backdrop-blur-sm">
+            {zoomLevels.map((level) => {
+              const selected = isZoomSelected(level)
+              return (
                 <button
                   key={level}
-                  onClick={() => setZoomLevel(level)}
-                  className={`w-9 h-9 flex items-center justify-center rounded-full text-sm font-semibold transition-colors ${
-                    Math.abs(zoomLevel - level) < 0.1
-                      ? "bg-[#FF6200] text-black"
-                      : "text-white hover:bg-white/20"
+                  type="button"
+                  onClick={() => selectZoom(level)}
+                  aria-pressed={selected}
+                  className={`type-label-lg transition-[color,opacity,transform] duration-150 active:scale-90 outline-none focus-visible:underline ${
+                    selected ? "text-brand font-bold" : "text-black hover:opacity-60"
                   }`}
                 >
                   {level}x
                 </button>
-              ))}
-            </div>
+              )
+            })}
           </div>
 
-          <div className="pb-12 pt-6 flex flex-col items-center justify-center bg-gradient-to-t from-black/50 to-transparent">
-            <div className="relative flex items-center justify-center w-full max-w-sm px-8">
+          {/* Figma "Frame 55": 흰색 40px 셔터 */}
+          <button
+            type="button"
+            onClick={handleCapture}
+            disabled={!isReady}
+            className="size-10 rounded-full bg-white transition-[background-color,transform] duration-150 hover:bg-white/85 active:bg-white/70 active:scale-90 disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+            aria-label="촬영하기"
+          />
 
-              <button
-                onClick={handleCapture}
-                disabled={!isReady}
-                className="w-[72px] h-[72px] bg-[#FF6200] rounded-full flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.12)] disabled:opacity-50 transition-transform active:scale-95 z-10"
-                aria-label="Take photo"
-              >
-                <Camera className="w-12 h-12 text-white" strokeWidth={2} />
-              </button>
-
-              <button
-                onClick={toggleCamera}
-                className="absolute right-8 w-12 h-12 flex items-center justify-center bg-black/20 rounded-full backdrop-blur-md transition-transform active:rotate-180 duration-300"
-                aria-label="Flip camera"
-              >
-                <RefreshCw className="w-5 h-5 text-white" strokeWidth={1.5} />
-              </button>
-            </div>
-          </div>
-
+          {/* Figma "repeat-04": 왼쪽 39px, 셔터와 같은 높이 */}
+          <button
+            type="button"
+            onClick={toggleCamera}
+            className="absolute left-[39px] bottom-0 flex items-center justify-center size-10 -translate-x-2 rounded-full transition-[background-color,transform] duration-300 hover:bg-white/10 active:bg-white/20 active:rotate-180"
+            style={{ bottom: "max(40px, calc(env(safe-area-inset-bottom) + 16px))" }}
+            aria-label="카메라 전환"
+          >
+            <Icon name="repeat" />
+          </button>
         </div>
       </div>
 

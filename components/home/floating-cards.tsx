@@ -2,7 +2,10 @@
 
 import { useState, useEffect, useRef } from "react"
 import Image from "next/image"
-import { X, ThumbsUp, ThumbsDown } from "lucide-react"
+import { Header } from "@/components/home/header"
+import { Icon } from "@/components/common/icon"
+import { Button } from "@/components/common/button"
+import { Modal, ModalActions, ModalTitle } from "@/components/common/modal"
 
 export interface PollOption {
   text: string
@@ -15,14 +18,40 @@ export interface Post {
   questionText: string
   createdAt: number
   poll?: PollOption[]
+  upCount?: number
+  downCount?: number
 }
 
 interface FloatingCardsProps {
   userPosts?: Post[]
   onVote?: (postId: string, optionIndex: number, updatedPoll: PollOption[]) => void
+  onReaction?: (postId: string, upCount: number, downCount: number) => void
 }
 
-export function FloatingCards({ userPosts = [], onVote }: FloatingCardsProps) {
+// 피드 카드 내용: 사진 + 왼쪽 위 질문 칩 (Figma "Frame 92")
+function FeedCardContent({ post, alt }: { post: Post; alt: string }) {
+  return (
+    <>
+      <Image src={post.imageData} alt={alt} fill className="object-cover pointer-events-none" unoptimized />
+      {post.questionText && (
+        <div className="absolute left-4 top-4 max-w-[calc(100%-32px)] px-3 py-1 rounded bg-line/70 z-20">
+          <p className="type-title-sm text-black line-clamp-2 break-words">{post.questionText}</p>
+        </div>
+      )}
+    </>
+  )
+}
+
+function ReactionCount({ icon, count }: { icon: "thumbs-up-sm" | "thumbs-down-sm"; count: number }) {
+  return (
+    <div className="flex items-center gap-1">
+      <Icon name={icon} />
+      <span className="type-label-sm text-ink">{count}개</span>
+    </div>
+  )
+}
+
+export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCardsProps) {
   const [autoAngle, setAutoAngle] = useState(0)
   const angleRef = useRef(0)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -48,9 +77,11 @@ export function FloatingCards({ userPosts = [], onVote }: FloatingCardsProps) {
   const [showExitModal, setShowExitModal] = useState(false)
 
   const [showStampToast, setShowStampToast] = useState(false)
+  // 투표 모달: 투표하지 않은 게시물이 나오면 한 번 띄운다
+  const [dismissedPolls, setDismissedPolls] = useState<Set<string>>(new Set())
+  const [pendingVote, setPendingVote] = useState<number | null>(null)
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null)
   const imageContainerRef = useRef<HTMLDivElement>(null)
-  const [imageWidth, setImageWidth] = useState<number | undefined>(undefined)
 
   const votedOptionsRef = useRef<Record<string, number>>(
     typeof window !== 'undefined'
@@ -63,6 +94,27 @@ export function FloatingCards({ userPosts = [], onVote }: FloatingCardsProps) {
     if (typeof window === 'undefined') return new Set()
     try { return new Set(JSON.parse(localStorage.getItem('zzuggumi_reviewed') || '[]')) } catch { return new Set() }
   })
+
+  const activeQueuePost = selectedPost && currentQueueIndex < feedbackQueue.length ? feedbackQueue[currentQueueIndex] : null
+  const isPollModalOpen =
+    !!activeQueuePost?.poll?.length &&
+    !showTutorial &&
+    !showExitModal &&
+    !swipeOutDirection &&
+    votedOptions[activeQueuePost.id] === undefined &&
+    !dismissedPolls.has(activeQueuePost.id)
+
+  const closePollModal = () => {
+    if (!activeQueuePost) return
+    setDismissedPolls(prev => new Set(prev).add(activeQueuePost.id))
+    setPendingVote(null)
+  }
+
+  const submitPollModal = () => {
+    if (!activeQueuePost || pendingVote === null) return
+    handleVote(activeQueuePost.id, pendingVote)
+    setPendingVote(null)
+  }
 
   const isSwipingRef = useRef(false)
   const carouselDragRef = useRef(false)
@@ -91,21 +143,6 @@ export function FloatingCards({ userPosts = [], onVote }: FloatingCardsProps) {
     try { localStorage.setItem('zzuggumi_votes', JSON.stringify(votedOptionsRef.current)) } catch {}
     onVote?.(postId, optionIndex, poll)
   }
-
-  useEffect(() => {
-    const container = imageContainerRef.current
-    if (!container || !selectedPost) return
-
-    const updateWidth = () => {
-      setImageWidth(container.offsetWidth)
-    }
-
-    updateWidth()
-    const observer = new ResizeObserver(updateWidth)
-    observer.observe(container)
-
-    return () => observer.disconnect()
-  }, [selectedPost])
 
   // 🔄 띠 관성 감속 & 정중앙 타겟 추적 로직
   useEffect(() => {
@@ -238,13 +275,13 @@ export function FloatingCards({ userPosts = [], onVote }: FloatingCardsProps) {
   const handleConfirmTutorial = () => setShowTutorial(false)
   
   const handleSwipeStart = (clientY: number) => {
-    if (showTutorial || showExitModal) return
+    if (showTutorial || showExitModal || isPollModalOpen) return
     setIsDragging(true)
     setDragStartY(clientY)
   }
 
   const handleSwipeMove = (clientY: number) => {
-    if (!isDragging || showTutorial || showExitModal) return
+    if (!isDragging || showTutorial || showExitModal || isPollModalOpen) return
     const currentOffset = clientY - dragStartY
     setSwipeOffset(currentOffset)
   }
@@ -264,6 +301,11 @@ export function FloatingCards({ userPosts = [], onVote }: FloatingCardsProps) {
 
     const currentPost = feedbackQueue[currentQueueIndex]
     if (currentPost) {
+      const upCount = (currentPost.upCount ?? 0) + (direction === "up" ? 1 : 0)
+      const downCount = (currentPost.downCount ?? 0) + (direction === "down" ? 1 : 0)
+      setFeedbackQueue(prev => prev.map(p => p.id === currentPost.id ? { ...p, upCount, downCount } : p))
+      onReaction?.(currentPost.id, upCount, downCount)
+
       const newReviewed = new Set(reviewedPosts)
       newReviewed.add(currentPost.id)
       setReviewedPosts(newReviewed)
@@ -315,30 +357,26 @@ export function FloatingCards({ userPosts = [], onVote }: FloatingCardsProps) {
 
   if (userPosts.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full w-full text-zinc-400 bg-white">
-        <div className="w-16 h-16 rounded-full bg-zinc-100 flex items-center justify-center mb-3">📸</div>
-        <p className="text-sm font-medium">아직 업로드된 스타일이 없습니다.</p>
-        <p className="text-xs text-zinc-400 mt-1">하단 카메라 버튼을 눌러 첫 사진을 올려보세요!</p>
+      <div className="flex flex-col items-center justify-center h-full w-full bg-white gap-1">
+        <div className="w-16 h-16 rounded-full bg-line/50 flex items-center justify-center mb-2">📸</div>
+        <p className="type-title-sm text-ink">아직 업로드된 스타일이 없습니다.</p>
+        <p className="type-body-md text-subtle">하단 카메라 버튼을 눌러 첫 사진을 올려보세요!</p>
       </div>
     )
   }
 
   // -------------------------------------------------------------
-  // 📱 [1] 스와이프 피드백 모드 레이아웃
+  // 📱 [1] 스와이프 피드백 모드 레이아웃 (Figma 2-1)
   // -------------------------------------------------------------
   if (selectedPost) {
     if (feedbackQueue.length === 0 && !showExitModal) {
       return (
         <div className="fixed inset-0 bg-white z-50 flex flex-col">
-          <div className="h-16 w-full flex justify-end items-center px-6">
-            <button onClick={handleExitFeedback} className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-zinc-100 transition-colors">
-              <X className="w-6 h-6 text-black" strokeWidth={1.5} />
-            </button>
-          </div>
-          <div className="flex-1 flex flex-col items-center justify-center gap-3">
-            <div className="w-16 h-16 rounded-full bg-zinc-100 flex items-center justify-center mb-1">✅</div>
-            <p className="text-sm font-medium text-zinc-800">피드백할 사진이 없어요.</p>
-            <p className="text-xs text-zinc-400 text-center">새로운 사진이 올라오면 다시 확인해보세요.</p>
+          <Header variant="sub" onClose={handleExitFeedback} />
+          <div className="flex-1 flex flex-col items-center justify-center gap-1">
+            <div className="w-16 h-16 rounded-full bg-line/50 flex items-center justify-center mb-2">✅</div>
+            <p className="type-title-sm text-ink">피드백할 사진이 없어요.</p>
+            <p className="type-body-md text-subtle text-center">새로운 사진이 올라오면 다시 확인해보세요.</p>
           </div>
         </div>
       )
@@ -351,241 +389,178 @@ export function FloatingCards({ userPosts = [], onVote }: FloatingCardsProps) {
 
     const nextCardScale = Math.min(1, 0.95 + (Math.abs(swipeOffset) / 300) * 0.05)
     const nextCardOpacity = Math.min(1, 0.8 + (Math.abs(swipeOffset) / 300) * 0.2)
+    const upOpacity = swipeOffset < -20 ? Math.min(1, Math.abs(swipeOffset) / 100) : 0
+    const downOpacity = swipeOffset > 20 ? Math.min(1, swipeOffset / 100) : 0
 
     return (
-      <div className="fixed inset-0 bg-white z-50 flex flex-col justify-between overflow-hidden" onClick={() => { if (showStampToast) setShowStampToast(false) }}>
-        <div className="absolute inset-0 z-0 pointer-events-none">
-          {swipeOffset < -20 && (
-            <div 
-              className="absolute inset-0 bg-gradient-to-b from-[#FF6200]/60 via-[#FF6200]/20 to-transparent transition-opacity" 
-              style={{ opacity: Math.min(1, Math.abs(swipeOffset) / 100) }} 
-            />
-          )}
-          {swipeOffset > 20 && (
-            <div 
-              className="absolute inset-0 bg-gradient-to-t from-[#000000]/80 via-[#000000]/40 to-transparent transition-opacity" 
-              style={{ opacity: Math.min(1, swipeOffset / 100) }} 
-            />
-          )}
-        </div>
+      <div className="fixed inset-0 bg-white z-50 flex flex-col overflow-hidden">
+        <Header variant="sub" onClose={handleCloseFeedback} closeDisabled={showTutorial} />
 
+        {/* 알림형 토스트 (Figma "알림형") */}
         <div
-          className={`absolute top-3 left-0 w-full z-50 flex justify-center px-4 transition-all duration-300 ease-out ${
+          className={`absolute left-1/2 -translate-x-1/2 w-[calc(100%-40px)] max-w-[350px] z-[60] transition-all duration-300 ease-out ${
             showStampToast ? "opacity-100 translate-y-0 pointer-events-auto" : "opacity-0 -translate-y-4 pointer-events-none"
           }`}
+          style={{ top: "calc(max(16px, env(safe-area-inset-top)) + 40px)" }}
         >
-          <div
-            className="bg-[#FCDFD3] border border-[#F5C2AF] rounded-[24px] p-5 flex flex-col gap-2 shadow-none active:opacity-70 transition-opacity cursor-pointer"
-            style={{ width: imageWidth ? `${imageWidth}px` : '100%', maxWidth: '100%' }}
+          <button
+            type="button"
             onClick={() => setShowStampToast(false)}
+            className="w-full text-left flex flex-col gap-2 px-5 py-3 rounded-xl bg-brand-soft shadow-[0_0_6px_rgba(0,0,0,0.25)] leading-[1.25] transition-[filter,transform] duration-150 hover:brightness-[0.98] active:scale-[0.98]"
           >
-            <div className="flex items-center gap-1.5">
-              <span className="text-xl">🎉</span>
-              <h4 className="text-[18px] font-bold text-[#111111]">쭈템프 1개 획득</h4>
-            </div>
-            <div className="text-[15px] font-medium text-[#4D4D4D] leading-tight">
-              <p>대단해요!</p>
-              <p>현재 {completedCount}명의 쭈꾸미에게 피드백을 전달했어요</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="relative h-16 w-full z-40 flex justify-end items-center px-6">
-          <button 
-            onClick={handleCloseFeedback} 
-            disabled={showTutorial}
-            className={`w-10 h-10 flex items-center justify-center rounded-full hover:bg-zinc-100 transition-colors ${
-              showTutorial ? "opacity-20 cursor-not-allowed" : "opacity-100"
-            }`}
-          >
-            <X className="w-6 h-6 text-black" strokeWidth={1.5} />
+            <span className="text-[15px] font-bold text-black">🎉 쭈탬프 1개 획득</span>
+            <span className="text-[13px] font-medium text-ink-soft">현재 {completedCount}명의 쭈꾸미에게 피드백을 전달했어요</span>
           </button>
         </div>
 
-        <div className="flex-1 w-full px-5 pb-2 min-h-0 flex flex-col justify-start pt-6 items-center relative z-10">
-          <div
-            className="flex justify-start mb-3"
-            style={{ width: imageWidth ? `${imageWidth}px` : '100%', maxWidth: '100%' }}
-          >
-            <span className="text-[17px] font-bold text-zinc-800 tracking-wider">
-              {completedCount}개 피드백 중
-            </span>
-          </div>
-
-          <div
-            ref={imageContainerRef}
-            className="relative w-full aspect-[22/29] shrink-0 select-none"
-            style={{ touchAction: "none" }}
-            onMouseDown={(e) => handleSwipeStart(e.clientY)} 
-            onMouseMove={(e) => handleSwipeMove(e.clientY)}
-            onMouseUp={handleSwipeEnd}
-            onMouseLeave={handleSwipeEnd}
-            onTouchStart={(e) => handleSwipeStart(e.touches[0].clientY)} 
-            onTouchMove={(e) => handleSwipeMove(e.touches[0].clientY)}
-            onTouchEnd={handleSwipeEnd}
-          >
-            {nextPost && !showExitModal && (
-              <div 
-                className="absolute inset-0 w-full h-full rounded-[12px] overflow-hidden bg-white border border-zinc-200/40 pointer-events-none origin-center shadow-none"
-                style={{
-                  transform: `scale(${nextCardScale}) translateY(${(1 - nextCardScale) * 120}px)`,
-                  opacity: nextCardOpacity,
-                  transition: (isDragging || isResetting) ? "none" : "transform 0.3s ease-out, opacity 0.3s ease-out",
-                  zIndex: 5
-                }}
-              >
-                <Image src={nextPost.imageData} alt="Next Style" fill className="object-cover pointer-events-none" unoptimized />
-                {nextPost.questionText && (
-                  <>
-                    <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 to-transparent pointer-events-none z-10" />
-                    <p className="absolute top-3 left-3 right-3 text-[24px] text-white font-semibold leading-snug line-clamp-2 z-20 drop-shadow">
-                      {nextPost.questionText}
-                    </p>
-                  </>
-                )}
-              </div>
-            )}
+        <div
+          className="flex-1 min-h-0 flex items-start justify-center px-5 pt-8"
+          style={{ paddingBottom: "max(24px, env(safe-area-inset-bottom))" }}
+        >
+          {/* Figma "Frame 65": 개수 줄(16) + 간격 12 + 사진 카드(350×640) */}
+          <div className="flex flex-col gap-3 h-full max-h-[668px] aspect-[350/668] max-w-full">
+            <div className="flex items-center gap-3 h-4 shrink-0">
+              <ReactionCount icon="thumbs-up-sm" count={activePost.upCount ?? 0} />
+              <ReactionCount icon="thumbs-down-sm" count={activePost.downCount ?? 0} />
+            </div>
 
             <div
-              className="absolute inset-0 w-full h-full rounded-[12px] bg-white border border-zinc-200/40 overflow-hidden shadow-none"
-              style={{
-                transform: `translate3d(0, ${swipeOffset}px, 0)`,
-                transition: (isDragging || isResetting) ? "none" : "transform 0.3s cubic-bezier(0.16, 1, 0.3, 1)",
-                willChange: "transform",
-                zIndex: 10
-              }}
+              ref={imageContainerRef}
+              className="relative flex-1 min-h-0 w-full select-none"
+              style={{ touchAction: "none" }}
+              onMouseDown={(e) => handleSwipeStart(e.clientY)}
+              onMouseMove={(e) => handleSwipeMove(e.clientY)}
+              onMouseUp={handleSwipeEnd}
+              onMouseLeave={handleSwipeEnd}
+              onTouchStart={(e) => handleSwipeStart(e.touches[0].clientY)}
+              onTouchMove={(e) => handleSwipeMove(e.touches[0].clientY)}
+              onTouchEnd={handleSwipeEnd}
             >
-              <Image src={activePost.imageData} alt="Current Style" fill className="object-cover pointer-events-none" unoptimized />
-              {activePost.questionText && (
-                <>
-                  <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 to-transparent pointer-events-none z-10" />
-                  <p className="absolute top-3 left-3 right-3 text-[24px] text-white font-semibold leading-snug line-clamp-2 z-20 drop-shadow">
-                    {activePost.questionText}
-                  </p>
-                </>
+              {nextPost && !showExitModal && (
+                <div
+                  className="absolute inset-0 rounded-xl overflow-hidden bg-line pointer-events-none origin-center"
+                  style={{
+                    transform: `scale(${nextCardScale}) translateY(${(1 - nextCardScale) * 120}px)`,
+                    opacity: nextCardOpacity,
+                    transition: (isDragging || isResetting) ? "none" : "transform 0.3s ease-out, opacity 0.3s ease-out",
+                    zIndex: 5,
+                  }}
+                >
+                  <FeedCardContent post={nextPost} alt="다음 스타일" />
+                </div>
               )}
 
-              {/* ⬆️ 위로 스와이프: 주황색 그라데이션 & ThumbsUp 아이콘 */}
-              {swipeOffset < -20 && (
-                <div 
-                  className="absolute inset-0 pointer-events-none flex items-center justify-center bg-gradient-to-b from-[#FF6200]/90 via-[#FF6200]/50 to-transparent transition-opacity z-20"
-                  style={{ opacity: Math.min(1, Math.abs(swipeOffset) / 100) }}
-                >
-                  <div className="w-[80px] h-[80px] rounded-full border-[4px] border-white flex items-center justify-center bg-transparent">
-                    <ThumbsUp className="w-10 h-10 text-white" strokeWidth={2.5} />
+              <div
+                className="absolute inset-0 rounded-xl overflow-hidden bg-line"
+                style={{
+                  transform: `translate3d(0, ${swipeOffset}px, 0)`,
+                  transition: (isDragging || isResetting) ? "none" : "transform 0.3s cubic-bezier(0.16, 1, 0.3, 1)",
+                  willChange: "transform",
+                  zIndex: 10,
+                }}
+              >
+                <FeedCardContent post={activePost} alt="현재 스타일" />
+
+                {/* 위로 밀기: 쭈업 (Figma "쭈업") */}
+                {upOpacity > 0 && (
+                  <div
+                    className="absolute inset-0 z-30 flex items-start justify-center px-6 py-20 bg-gradient-to-b from-brand to-brand/20 pointer-events-none"
+                    style={{ opacity: upOpacity }}
+                  >
+                    <div className="flex items-center gap-1">
+                      <span className="type-title-md text-white">쭈업</span>
+                      <Icon name="thumbs-up-white" />
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* ⬇️ 아래로 스와이프: 검정색 그라데이션 & ThumbsDown 아이콘 */}
-              {swipeOffset > 20 && (
-                <div 
-                  className="absolute inset-0 pointer-events-none flex items-end justify-center pb-24 bg-gradient-to-t from-black/90 via-black/50 to-transparent transition-opacity z-20"
-                  style={{ opacity: Math.min(1, swipeOffset / 100) }}
-                >
-                  <div className="w-[80px] h-[80px] rounded-full border-[4px] border-white flex items-center justify-center bg-transparent">
-                    <ThumbsDown className="w-10 h-10 text-white" strokeWidth={2.5} />
+                {/* 아래로 밀기: 쭈따 (Figma "쭈따") */}
+                {downOpacity > 0 && (
+                  <div
+                    className="absolute inset-0 z-30 flex items-end justify-center px-6 py-20 bg-gradient-to-t from-black to-black/20 pointer-events-none"
+                    style={{ opacity: downOpacity }}
+                  >
+                    <div className="flex items-center gap-1">
+                      <span className="type-title-md text-white">쭈따</span>
+                      <Icon name="thumbs-down-white" />
+                    </div>
                   </div>
-                </div>
-              )}
-
-              {activePost.poll && activePost.poll.length > 0 && (
-                <div 
-                  className="absolute bottom-5 right-4 z-50 flex flex-col gap-2 w-[160px]" 
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onTouchStart={(e) => e.stopPropagation()}
-                >
-                  {activePost.poll.map((opt, idx) => {
-                    const totalVotes = activePost.poll!.reduce((acc, curr) => acc + curr.votes, 0)
-                    const percentage = totalVotes === 0 ? 0 : Math.round((opt.votes / totalVotes) * 100)
-                    const isSelected = votedOptions[activePost.id] === idx
-
-                    return (
-                      <button
-                        key={idx}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleVote(activePost.id, idx)
-                        }}
-                        className={`relative w-full backdrop-blur-md rounded-2xl overflow-hidden p-3 text-left transition-transform active:scale-95 ${
-                          isSelected
-                            ? "bg-[#FF6200]/80 border-2 border-white"
-                            : "bg-black/50 border border-white/20"
-                        }`}
-                      >
-                        <div
-                          className="absolute top-0 left-0 bottom-0 bg-[#FF6200]/90 z-0 transition-all duration-500 ease-out"
-                          style={{ width: `${percentage}%` }}
-                        />
-                        <div className="relative z-10 flex justify-between items-center text-white text-sm font-bold">
-                          <span className="truncate pr-2 drop-shadow-md">{opt.text}</span>
-                          <span className="text-[12px] opacity-90 shrink-0 drop-shadow-md">{percentage}%</span>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
-
-          {/* 복원된 튜토리얼 모달 */}
-          {showTutorial && !showExitModal && (
-            <div className="absolute inset-0 bg-[#d6d6d6]/80 backdrop-blur-[2px] z-50 flex flex-col items-center justify-center p-6 select-none">
-              <div className="w-full max-w-[320px] bg-[#f7f7f7] rounded-[24px] py-12 px-6 flex flex-col items-center shadow-lg">
-                <div className="w-12 h-12 mb-8">
-                  <svg viewBox="0 0 24 24" className="w-full h-full fill-none stroke-[#EA5C1F]" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path>
-                  </svg>
-                </div>
-                <div className="text-center text-[#EA5C1F] text-[18px] font-bold leading-relaxed mb-8 tracking-tight">
-                  <p>쭈업은 위, 쭈따는 아래</p>
-                  <p>상하로 화면을 밀어주세요</p>
-                </div>
-                <div className="w-12 h-12">
-                  <svg viewBox="0 0 24 24" className="w-full h-full fill-none stroke-[#EA5C1F]" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"></path>
-                  </svg>
-                </div>
-              </div>
-              <button 
-                onClick={handleConfirmTutorial}
-                className="mt-10 w-12 h-12 rounded-full border-[3px] border-white bg-transparent flex items-center justify-center transition-transform active:scale-95"
-                aria-label="닫기"
-              >
-                <X className="w-7 h-7 text-white" strokeWidth={3} />
-              </button>
-            </div>
-          )}
-
-          {/* 복원된 종료 모달 */}
-          {showExitModal && (
-            <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-center justify-center p-6 select-none">
-              <div className="w-full max-w-[320px] bg-white rounded-[24px] px-6 py-10 flex flex-col items-center shadow-2xl">
-                <h3 className="text-2xl font-black text-[#111111] text-center">쭈템프 {stampsEarned}개 획득</h3>
-                <p className="text-sm font-medium text-zinc-400 mt-3 mb-10 text-center">
-                  총 {completedCount}명의 쭈꾸미에게 피드백을 전달했어요
-                </p>
-                <div className="flex flex-col gap-3 w-full">
-                  <button 
-                    onClick={handleContinueFeedback} 
-                    className="w-full py-4 bg-[#FF6200] text-white rounded-full font-bold text-sm text-center transition-transform active:scale-95"
-                  >
-                    계속 진행 하기
-                  </button>
-                  <button 
-                    onClick={handleExitFeedback} 
-                    className="w-full py-4 bg-[#FFFFFF] border-[2px] border-[#9D9D9D] text-[#111111] rounded-full font-bold text-sm text-center transition-transform active:scale-95"
-                  >
-                    나가기
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
         </div>
 
+        {/* 안내 모달 (Figma "안내 모달") */}
+        {showTutorial && !showExitModal && (
+          <Modal spacing="gap-10 pt-10 pb-6 items-center">
+            <div className="flex flex-col items-center gap-6 w-full">
+              <Icon name="thumbs-up-lg" />
+              <p className="type-label-md text-black text-center w-[207px]">
+                쭈업은 위, 쭈따는 아래
+                <br />
+                상하로 화면을 밀어주세요
+              </p>
+              <Icon name="thumbs-down-lg" />
+            </div>
+            <ModalActions>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  try { localStorage.setItem("hide_feedback_tutorial_v2", "true") } catch {}
+                  handleConfirmTutorial()
+                }}
+              >
+                다시 보지 않기
+              </Button>
+              <Button onClick={handleConfirmTutorial}>확인</Button>
+            </ModalActions>
+          </Modal>
+        )}
+
+        {/* 투표 모달 (Figma "투표 모달") */}
+        {isPollModalOpen && activeQueuePost?.poll && (
+          <Modal>
+            <ModalTitle title="투표해요" />
+            <div className="flex flex-col gap-2 w-full" role="radiogroup">
+              {activeQueuePost.poll.map((opt, idx) => {
+                const selected = pendingVote === idx
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setPendingVote(idx)}
+                    className={`w-full px-4 py-3 rounded-lg border border-brand text-left type-body-md text-black transition-[background-color,transform] duration-150 active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
+                      selected ? "bg-brand-soft font-semibold" : "bg-white hover:bg-brand-soft/50"
+                    }`}
+                  >
+                    <span className="block truncate">{opt.text}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <ModalActions>
+              <Button variant="secondary" onClick={closePollModal}>취소</Button>
+              <Button onClick={submitPollModal} disabled={pendingVote === null}>등록</Button>
+            </ModalActions>
+          </Modal>
+        )}
+
+        {/* 나가기 모달 (Figma "나가기 모달") */}
+        {showExitModal && (
+          <Modal>
+            <ModalTitle
+              title={`쭈탬프 ${stampsEarned}개 획득`}
+              description={`총 ${completedCount}명의 쭈꾸미에게 피드백을 전달했어요`}
+            />
+            <ModalActions>
+              <Button variant="secondary" onClick={handleExitFeedback}>나가기</Button>
+              <Button onClick={handleContinueFeedback}>계속 진행 하기</Button>
+            </ModalActions>
+          </Modal>
+        )}
       </div>
     )
   }

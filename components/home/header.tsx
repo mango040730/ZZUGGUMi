@@ -1,19 +1,44 @@
 "use client"
 
-import { User } from "lucide-react"
+import { Icon } from "@/components/common/icon"
+import { IconButton } from "@/components/common/button"
 
-export function Header() {
+interface HeaderProps {
+  // home: 메뉴 + 로고 + 프로필 / sub: (빈칸) + 로고 + 닫기
+  variant?: "home" | "sub"
+  showLogo?: boolean
+  onClose?: () => void
+  closeDisabled?: boolean
+  className?: string
+}
+
+export function Header({ variant = "home", showLogo = true, onClose, closeDisabled, className }: HeaderProps) {
   return (
-    <header className="flex items-center justify-between px-5 pb-4 bg-white sticky top-0 z-40 border-b border-zinc-100" style={{ paddingTop: 'max(20px, env(safe-area-inset-top))' }}>
-      <h1 className="text-2xl font-bold tracking-tight text-foreground">
-        ZZUGGUM<span className="text-[#FF6200]">i</span>
+    <header
+      className={`relative z-40 flex items-center justify-between px-5 pb-4 bg-white shrink-0 ${className ?? ""}`}
+      style={{ paddingTop: "max(16px, env(safe-area-inset-top))" }}
+    >
+      {variant === "home" ? (
+        <IconButton aria-label="메뉴">
+          <Icon name="menu" />
+        </IconButton>
+      ) : (
+        <span className="size-6" aria-hidden />
+      )}
+
+      <h1 className={`type-label-sm text-black text-center ${showLogo ? "" : "invisible"}`}>
+        ZZUGGUM<span className="text-brand">i</span>
       </h1>
-      <button 
-        className="w-8 h-8 rounded-full border-[2.5px] border-border flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
-        aria-label="Profile"
-      >
-        <User className="w-6 h-6" strokeWidth={2.5} />
-      </button>
+
+      {variant === "home" ? (
+        <IconButton aria-label="프로필">
+          <Icon name="user-circle" />
+        </IconButton>
+      ) : (
+        <IconButton aria-label="닫기" onClick={onClose} disabled={closeDisabled}>
+          <Icon name="close" className="size-[13.8px]" />
+        </IconButton>
+      )}
     </header>
   )
 }

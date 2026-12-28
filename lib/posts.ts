@@ -10,6 +10,8 @@ const fromRow = (row: Record<string, unknown>): Post => ({
   questionText: row.question_text as string,
   createdAt: row.created_at as number,
   poll: (row.poll as PollOption[]) ?? undefined,
+  upCount: (row.up_count as number | null) ?? 0,
+  downCount: (row.down_count as number | null) ?? 0,
 })
 
 export async function fetchPosts(): Promise<Post[]> {
@@ -52,5 +54,14 @@ export async function createPost(post: Post, imageBase64: string): Promise<void>
 
 export async function updateVote(postId: string, poll: PollOption[]): Promise<void> {
   const { error } = await supabase.from('posts').update({ poll }).eq('id', postId)
+  if (error) throw error
+}
+
+// 쭈업/쭈따 개수 저장 (posts 테이블에 up_count, down_count 컬럼이 필요)
+export async function updateReaction(postId: string, upCount: number, downCount: number): Promise<void> {
+  const { error } = await supabase
+    .from('posts')
+    .update({ up_count: upCount, down_count: downCount })
+    .eq('id', postId)
   if (error) throw error
 }

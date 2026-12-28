@@ -6,7 +6,7 @@ import { FloatingCards } from "@/components/home/floating-cards"
 import { CameraButton } from "@/components/camera/camera-button"
 import { CameraScreen } from "@/components/home/camera-screen"
 import { UploadPreviewScreen } from "@/components/upload-preview-screen"
-import { fetchPosts, createPost, updateVote } from "@/lib/posts"
+import { fetchPosts, createPost, updateVote, updateReaction } from "@/lib/posts"
 import { supabase } from "@/lib/supabase"
 
 export interface PollOption {
@@ -20,6 +20,8 @@ export interface Post {
   questionText: string
   createdAt: number
   poll?: PollOption[]
+  upCount?: number
+  downCount?: number
 }
 
 type Screen = "home" | "camera" | "preview"
@@ -113,6 +115,11 @@ export default function Home() {
     updateVote(postId, updatedPoll).catch(console.error)
   }
 
+  const handleReaction = (postId: string, upCount: number, downCount: number) => {
+    setPosts(prev => prev.map(p => p.id === postId ? { ...p, upCount, downCount } : p))
+    updateReaction(postId, upCount, downCount).catch(console.error)
+  }
+
   const handleClose = () => {
     setCapturedImage(null)
     setCurrentScreen("home")
@@ -127,7 +134,7 @@ export default function Home() {
       >
         <Header />
         <div className="relative flex-1 min-h-0">
-          <FloatingCards userPosts={posts} onVote={handleVote} />
+          <FloatingCards userPosts={posts} onVote={handleVote} onReaction={handleReaction} />
         </div>
         <CameraButton onClick={handleCameraOpen} />
       </main>

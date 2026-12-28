@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
+import { Roboto } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
 
-const _geist = Geist({ subsets: ["latin"] });
-const _geistMono = Geist_Mono({ subsets: ["latin"] });
+const roboto = Roboto({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-roboto',
+})
 
 export const metadata: Metadata = {
   title: 'ZZUGGUMi',
@@ -34,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className="h-full">
+    <html lang="ko" className={`h-full ${roboto.variable}`}>
       <body className="h-full flex flex-col font-sans antialiased bg-white md:bg-zinc-200 md:flex-row md:min-h-screen md:items-center md:justify-center">
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
