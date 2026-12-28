@@ -32,6 +32,12 @@ const TextModal = ({
         onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) submit(); }}
         placeholder="텍스트를 입력하세요"
         autoFocus
+        // 키보드 위 자동완성·추천 줄을 최대한 띄우지 않는다
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        enterKeyHint="done"
         className="w-full py-3 px-4 rounded-lg bg-line/50 border border-transparent text-center type-body-lg text-black placeholder:text-subtle outline-none transition-colors hover:bg-line/70 focus:border-brand"
       />
 
@@ -82,6 +88,11 @@ const PollModal = ({
             value={option}
             onChange={(e) => handleOptionChange(index, e.target.value)}
             placeholder="항목을 입력해 주세요"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            enterKeyHint="done"
             className="w-full px-4 py-3 rounded-lg bg-white border border-brand type-body-md text-black placeholder:text-subtle outline-none transition-shadow hover:shadow-[0_0_0_1px_var(--color-brand-line)] focus:shadow-[0_0_0_3px_var(--color-brand-soft)]"
           />
         ))}
