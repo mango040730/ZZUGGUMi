@@ -8,6 +8,7 @@ import { CameraScreen } from "@/components/home/camera-screen"
 import { UploadPreviewScreen } from "@/components/upload-preview-screen"
 import { fetchPosts, createPost, updateVote, updateReaction } from "@/lib/posts"
 import { supabase } from "@/lib/supabase"
+import { DEMO_POSTS, SHOW_DEMO_POSTS, isDemoPost } from "@/lib/demo-posts"
 
 export interface PollOption {
   text: string
@@ -30,6 +31,8 @@ export default function Home() {
   const [currentScreen, setCurrentScreen] = useState<Screen>("home")
   const [capturedImage, setCapturedImage] = useState<string | null>(null)
   const [posts, setPosts] = useState<Post[]>([])
+  // 데모 사진은 서버에 저장하지 않고 화면에서만 보여준다
+  const [demoPosts, setDemoPosts] = useState<Post[]>(SHOW_DEMO_POSTS ? DEMO_POSTS : [])
   const loadPosts = () => fetchPosts().then(newPosts => {
     setPosts(prev => {
       if (prev.length === 0) return newPosts
@@ -96,7 +99,7 @@ export default function Home() {
 
     // 즉시 로컬에 반영 (낙관적 업데이트)
     setPosts(prev => {
-      let insertIndex = typeof window !== 'undefined' ? (window as any).zzuggumiInsertIndex : 0
+      let insertIndex = typeof window !== 'undefined' ? (window as unknown as { zzuggumiInsertIndex?: number }).zzuggumiInsertIndex : 0
       if (!insertIndex || insertIndex < 0) insertIndex = 0
       if (insertIndex > prev.length) insertIndex = prev.length
       const updated = [...prev]
@@ -111,11 +114,19 @@ export default function Home() {
   }
 
   const handleVote = async (postId: string, _optionIndex: number, updatedPoll: PollOption[]) => {
+    if (isDemoPost(postId)) {
+      setDemoPosts(prev => prev.map(p => p.id === postId ? { ...p, poll: updatedPoll } : p))
+      return
+    }
     setPosts(prev => prev.map(p => p.id === postId ? { ...p, poll: updatedPoll } : p))
     updateVote(postId, updatedPoll).catch(console.error)
   }
 
   const handleReaction = (postId: string, upCount: number, downCount: number) => {
+    if (isDemoPost(postId)) {
+      setDemoPosts(prev => prev.map(p => p.id === postId ? { ...p, upCount, downCount } : p))
+      return
+    }
     setPosts(prev => prev.map(p => p.id === postId ? { ...p, upCount, downCount } : p))
     updateReaction(postId, upCount, downCount).catch(console.error)
   }
@@ -134,7 +145,7 @@ export default function Home() {
       >
         <Header />
         <div className="relative flex-1 min-h-0">
-          <FloatingCards userPosts={posts} onVote={handleVote} onReaction={handleReaction} />
+          <FloatingCards userPosts={[...posts, ...demoPosts]} onVote={handleVote} onReaction={handleReaction} />
         </div>
         <CameraButton onClick={handleCameraOpen} />
       </main>

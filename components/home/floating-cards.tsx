@@ -28,6 +28,13 @@ interface FloatingCardsProps {
   onReaction?: (postId: string, upCount: number, downCount: number) => void
 }
 
+// 홈 3D 터널 설정
+//  step: 카드 사이 각도, radius: 원통 반지름(px), viewerOffset: 보는 위치(원통 중심보다 앞쪽, 반지름 비율)
+//  perspectiveRatio: 화면 폭 대비 원근 거리, fill: 카드가 칸을 채우는 비율, minDepth: 이보다 가까우면 숨김
+const TUNNEL = { step: 9, radius: 1000, viewerOffset: 0.774, perspectiveRatio: 0.107, fill: 0.9, minDepth: 0.02 }
+// 사진이 적어도 띠가 끊겨 보이지 않도록 최소 칸 수 (같은 사진 반복)
+const MIN_SLOTS = 16
+
 // 피드 카드 내용: 사진 + 왼쪽 위 질문 칩 (Figma "Frame 92")
 function FeedCardContent({ post, alt }: { post: Post; alt: string }) {
   return (
@@ -55,6 +62,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   const [autoAngle, setAutoAngle] = useState(0)
   const angleRef = useRef(0)
   const containerRef = useRef<HTMLDivElement>(null)
+  const [containerWidth, setContainerWidth] = useState(390)
   
   const [tick, setTick] = useState(0)
   const userPostsRef = useRef(userPosts)
@@ -158,30 +166,11 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
       setTick(Date.now())
 
       const totalCards = userPostsRef.current.length
-      if (totalCards > 0) {
-        const CARD_WIDTH = 132
-        const GAP = 62
-        const HALF_CHORD = (CARD_WIDTH + GAP) / 2
-        let radius = 800
-        if (totalCards > 14) {
-          radius = HALF_CHORD / Math.sin(Math.PI / totalCards)
-        }
-        const anglePerCard = 2 * Math.asin(HALF_CHORD / radius) * (180 / Math.PI)
-
-        let bestIndex = 0
-        let minDiff = 9999
-        for (let i = 0; i <= totalCards; i++) {
-          let visualAngle = (i * anglePerCard + angleRef.current) % 360
-          if (visualAngle < -180) visualAngle += 360
-          if (visualAngle > 180) visualAngle -= 360
-          if (Math.abs(visualAngle) < minDiff) {
-            minDiff = Math.abs(visualAngle)
-            bestIndex = i
-          }
-        }
-        if (typeof window !== 'undefined') {
-          (window as any).zzuggumiInsertIndex = bestIndex
-        }
+      if (totalCards > 0 && typeof window !== 'undefined') {
+        // 화면 정중앙(각도 0°)에 가장 가까운 카드 = 새 사진이 들어갈 자리
+        const slots = totalCards * Math.ceil(MIN_SLOTS / totalCards)
+        const nearest = Math.round(-angleRef.current / TUNNEL.step)
+        ;(window as unknown as { zzuggumiInsertIndex?: number }).zzuggumiInsertIndex = ((nearest % slots) + slots) % slots % totalCards
       }
 
       animationFrameId = requestAnimationFrame(rotate)
@@ -192,6 +181,15 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
     }
 
     return () => cancelAnimationFrame(animationFrameId)
+  }, [selectedPost])
+
+  // 화면 폭에 맞춰 원근감을 조절한다
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const ro = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [selectedPost])
 
   useEffect(() => {
@@ -236,7 +234,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
     if (carouselTotalDragRef.current > 5) {
       carouselWasDraggedRef.current = true
     }
-    const angleDelta = deltaX * 0.12
+    const angleDelta = deltaX * 0.15
     angleRef.current += angleDelta
     carouselVelocityRef.current = angleDelta
     setAutoAngle(angleRef.current)
@@ -566,8 +564,17 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   }
 
   // -------------------------------------------------------------
-  // 🌌 [2] 3D 원형 띠(Carousel) 레이아웃
+  // 🌌 [2] 3D 터널(안쪽에서 보는 원통) 레이아웃
+  //   가운데 카드는 멀리 작게, 양옆 카드는 가까이 크게 보이며 안쪽으로 휘어진다
   // -------------------------------------------------------------
+  const totalCards = userPosts.length
+  const slots = totalCards > 0 ? totalCards * Math.ceil(MIN_SLOTS / totalCards) : 0
+  const span = slots * TUNNEL.step
+  const { radius: R, step, viewerOffset } = TUNNEL
+  const perspective = Math.max(20, containerWidth * TUNNEL.perspectiveRatio)
+  const cardW = 2 * R * Math.sin(((step / 2) * Math.PI) / 180) * TUNNEL.fill
+  const cardH = cardW * 1.5
+
   return (
     <div
       ref={containerRef}
@@ -577,120 +584,72 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
       onPointerUp={handleCarouselPointerUp}
       onPointerCancel={handleCarouselPointerUp}
     >
-      <div 
-        className="absolute inset-0 w-full h-full pointer-events-none flex items-center justify-center -translate-y-[10%]"
-        style={{ 
-          perspective: "1200px",
-          transformStyle: "preserve-3d"
-        }}
+      <div
+        className="absolute inset-0 w-full h-full pointer-events-none flex items-center justify-center -translate-y-[6%]"
+        style={{ perspective: `${perspective}px`, transformStyle: "preserve-3d" }}
       >
+        {Array.from({ length: slots }, (_, k) => {
+          const post = userPosts[k % totalCards]
 
-        {userPosts.map((post, i) => {
-          const totalCards = userPosts.length
-          
-          const CARD_WIDTH = 263
-          const GAP = 31
-          const CHORD = CARD_WIDTH + GAP
-          const HALF_CHORD = CHORD / 2
+          // 띠가 끝없이 이어지도록 -span/2 ~ span/2 범위로 감싼다
+          let theta = (k * step + autoAngle) % span
+          if (theta < -span / 2) theta += span
+          if (theta >= span / 2) theta -= span
 
-          let radius = 800
-
-          if (totalCards > 14) {
-            radius = HALF_CHORD / Math.sin(Math.PI / totalCards)
-          }
-
-          const anglePerCard = totalCards > 0 ? 2 * Math.asin(HALF_CHORD / radius) * (180 / Math.PI) : 360
-          
-          const cardBaseAngle = anglePerCard * i
-          const currentAngle = cardBaseAngle + autoAngle
-          
-          const radian = (currentAngle * Math.PI) / 180
-          const cosVal = Math.cos(radian)
+          const cos = Math.cos((theta * Math.PI) / 180)
+          // 보는 사람과의 거리 (반지름 기준). 너무 가까우면 화면 밖이라 숨긴다
+          const depth = cos - viewerOffset
+          const visible = depth > TUNNEL.minDepth
 
           const age = tick - post.createdAt
-          
-          const isNewUpload = age < 3000
+          const isNewUpload = post.createdAt > 0 && age < 2700
 
-          let transformStr = `translateZ(-${radius}px) rotateY(${currentAngle}deg) translateZ(${radius}px)`
-          let zIndexVal = Math.round(cosVal * 100)
-          
-          let opacityVal = cosVal > 0.6 ? 1 : 0.2 + ((cosVal + 1) / 1.6) * 0.8
-          opacityVal = Math.max(0.2, Math.min(1, opacityVal))
-
-          let transitionStr = "none"
-
+          // e: 0 = 화면 앞 가운데(새 업로드 등장), 1 = 터널 벽의 제자리
+          let e = 1
+          let opacityVal = visible ? Math.min(1, (depth - TUNNEL.minDepth) / 0.02) : 0
           if (isNewUpload) {
-            transitionStr = "none"
-
             if (age < 1500) {
-              const introProgress = Math.min(1, age / 400)
-              const ease = 1 - Math.pow(1 - introProgress, 3)
-              const currentScale = 0.85 + (1.0 - 0.85) * ease
-
-              transformStr = `translateZ(0px) rotateY(0deg) translateZ(180px) scale(${currentScale})`
-              zIndexVal = 2000
-              opacityVal = introProgress
+              e = 0
+              opacityVal = Math.min(1, age / 400)
             } else {
-              const progress = Math.min(1, (age - 1500) / 1200)
-              const ease = 1 - Math.pow(1 - progress, 3)
-
-              const targetRadiusNeg = -radius
-              const currentRadiusNeg = 0 + (targetRadiusNeg - 0) * ease
-
-              const targetRadiusPos = radius
-              const currentRadiusPos = 180 + (targetRadiusPos - 180) * ease
-
-              const currentScale = 1.0 + (1 - 1.0) * ease
-
-              let targetRot = currentAngle % 360
-              if (targetRot > 180) targetRot -= 360
-              if (targetRot < -180) targetRot += 360
-              
-              const currentRotateY = 0 + (targetRot - 0) * ease
-
-              transformStr = `translateZ(${currentRadiusNeg}px) rotateY(${currentRotateY}deg) translateZ(${currentRadiusPos}px) scale(${currentScale})`
-              
-              const targetZIndex = Math.round(cosVal * 100)
-              zIndexVal = Math.round(2000 + (targetZIndex - 2000) * ease)
-              
-              const targetOp = Math.max(0.2, Math.min(1, cosVal > 0.6 ? 1 : 0.2 + ((cosVal + 1) / 1.6) * 0.8))
-              opacityVal = 1 + (targetOp - 1) * ease
+              const t = Math.min(1, (age - 1500) / 1200)
+              e = 1 - Math.pow(1 - t, 3)
+              opacityVal = 1 + (opacityVal - 1) * e
             }
           }
+          if (!visible && !isNewUpload) return null
+
+          // 등장 위치: 화면 폭의 60% 정도로 크게
+          const introDepth = (cardW * perspective) / Math.max(1, containerWidth * 0.6)
+          const z = perspective + viewerOffset * R * e - introDepth * (1 - e)
+          const transformStr = `translateZ(${z}px) rotateY(${-theta * e}deg) translateZ(${-R * e}px)`
+          const zIndexVal = isNewUpload ? 2000 : Math.round((2 - depth) * 100)
 
           return (
             <div
-              key={post.id}
+              key={`${post.id}-${k}`}
               onClick={() => {
                 if (carouselWasDraggedRef.current) return
-                if (cosVal > 0.8 || isNewUpload) handleCardClick(i)
+                if (Math.abs(theta) < 45 || isNewUpload) handleCardClick(k % totalCards)
               }}
-              className="absolute w-[263px] h-[347px] origin-center pointer-events-auto cursor-pointer"
+              className="absolute origin-center pointer-events-auto cursor-pointer"
               style={{
+                width: cardW,
+                height: cardH,
                 transform: transformStr,
-                transition: transitionStr,
                 zIndex: zIndexVal,
                 opacity: opacityVal,
-                willChange: "transform, opacity"
               }}
             >
-              <div className="relative w-full h-full bg-white rounded-[12px] overflow-hidden border border-zinc-200/40 shadow-none">
-                <Image 
-                  src={post.imageData} 
-                  alt="Style Space Element" 
-                  fill 
-                  className="object-cover" 
-                  unoptimized 
+              <div className="relative w-full h-full bg-line rounded-[28px] overflow-hidden">
+                <Image
+                  src={post.imageData}
+                  alt="Style Space Element"
+                  fill
+                  sizes="300px"
+                  className="object-cover"
+                  unoptimized
                 />
-
-                {post.questionText && (
-                  <>
-                    <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 to-transparent pointer-events-none z-10" />
-                    <p className="absolute top-3 left-3 right-3 text-[13px] text-white font-semibold leading-snug line-clamp-2 z-20 drop-shadow">
-                      {post.questionText}
-                    </p>
-                  </>
-                )}
               </div>
             </div>
           )
