@@ -96,8 +96,8 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   const rowAnglesRef = useRef<number[]>([0, 0, 0])
   const rowVelocityRef = useRef<number[]>([0, 0, 0])
   const dragRowRef = useRef(1)
-  // 마지막으로 손댄 시각: 이후 3초 동안은 자동 흐름을 멈추고 사용자가 조절한다
-  const lastInteractionRef = useRef(0)
+  // 줄마다 마지막으로 손댄 시각: 그 줄만 3초 동안 자동 흐름을 멈추고 사용자가 조절한다
+  const lastInteractionRef = useRef<number[]>([0, 0, 0])
   const containerRef = useRef<HTMLDivElement>(null)
   const [containerWidth, setContainerWidth] = useState(390)
   // 상단바 아래 20px ~ 카메라 버튼 위 20px 영역
@@ -196,12 +196,13 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
 
     const rotate = () => {
       // 줄마다: 손을 떼면 관성으로 미끄러지고, 3초간 손대지 않으면 줄마다 다른 방향·속도로 다시 흐른다
-      const idleMs = Date.now() - lastInteractionRef.current
-      // 3초가 지나면 1초에 걸쳐 부드럽게 다시 흐르기 시작
-      const driftScale = carouselDragRef.current ? 0 : Math.min(1, Math.max(0, (idleMs - AUTO_RESUME_MS) / 1000))
+      const now = Date.now()
       for (let r = 0; r < TUNNEL.rows; r++) {
         const isDraggingRow = carouselDragRef.current && dragRowRef.current === r
         if (isDraggingRow) continue
+        // 손댄 줄만 멈춘다. 3초가 지나면 1초에 걸쳐 부드럽게 다시 흐르기 시작
+        const idleMs = now - lastInteractionRef.current[r]
+        const driftScale = Math.min(1, Math.max(0, (idleMs - AUTO_RESUME_MS) / 1000))
         const v = rowVelocityRef.current[r]
         if (Math.abs(v) > 0.01) {
           rowVelocityRef.current[r] = v * 0.92
@@ -282,7 +283,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
     const offset = e.clientY - rect.top - band.top - band.height / 2
     dragRowRef.current = offset < -rowH / 2 ? 0 : offset > rowH / 2 ? 2 : 1
     rowVelocityRef.current[dragRowRef.current] = 0
-    lastInteractionRef.current = Date.now()
+    lastInteractionRef.current[dragRowRef.current] = Date.now()
     carouselDragRef.current = true
     carouselLastXRef.current = e.clientX
     carouselTotalDragRef.current = 0
@@ -302,14 +303,14 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
     const { P } = fitTunnel(containerWidth, band.height)
     const angleDelta = (deltaX * (1 - TUNNEL.viewerOffset) * 180) / (Math.PI * P)
     const r = dragRowRef.current
-    lastInteractionRef.current = Date.now()
+    lastInteractionRef.current[r] = Date.now()
     rowAnglesRef.current[r] += angleDelta
     rowVelocityRef.current[r] = angleDelta
     setRowAngles([...rowAnglesRef.current])
   }
 
   const handleCarouselPointerUp = () => {
-    lastInteractionRef.current = Date.now()
+    lastInteractionRef.current[dragRowRef.current] = Date.now()
     carouselDragRef.current = false
   }
 
