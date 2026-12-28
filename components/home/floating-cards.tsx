@@ -31,7 +31,7 @@ interface FloatingCardsProps {
 // 홈 3D 터널 설정
 //  step: 카드 사이 각도, radius: 원통 반지름(px), viewerOffset: 보는 위치(원통 중심보다 앞쪽, 반지름 비율)
 //  gap: 가운데 기준 사진 사이 간격(px), margin: 상단바·카메라 버튼과의 여백(px), minDepth: 이보다 가까우면 숨김
-const TUNNEL = { step: 9, radius: 1000, viewerOffset: 0.616, gap: 16, margin: 20, minDepth: 0.03, rows: 3, aspect: 1.5, radiusPx: 12 }
+const TUNNEL = { step: 9, radius: 1000, viewerOffset: 0.616, gap: 16, margin: 20, minDepth: 0.03, rows: 3, aspect: 1.5, radiusPx: 8 }
 
 // 3줄 묶음이 화면 양 끝(가장 크게 보이는 곳)에서도 band 높이 안에 들어오도록 원근 거리를 찾는다
 function fitTunnel(width: number, bandH: number) {
@@ -716,7 +716,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
             >
               <div
                 className="relative w-full h-full bg-line overflow-hidden"
-                // 가운데 사진 기준으로 화면에서 12px로 보이도록 (3D로 줄어드는 만큼 키워서 적용)
+                // 가운데 사진 기준으로 화면에서 8px로 보이도록 (3D로 줄어드는 만큼 키워서 적용)
                 style={{ borderRadius: (TUNNEL.radiusPx * R * (1 - viewerOffset)) / perspective }}
               >
                 <Image
