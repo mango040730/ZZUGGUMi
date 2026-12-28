@@ -64,6 +64,13 @@ function fitTunnel(width: number, bandH: number) {
 const ROW_DRIFT = [0.012, -0.008, 0.018]
 // 손을 뗀 뒤 자동으로 다시 흐르기까지 기다리는 시간
 const AUTO_RESUME_MS = 3000
+// 사진이 들어갈 줄 (0 위, 1 가운데, 2 아래): id의 숫자로 정해서 항상 같은 줄에 있게 한다
+function rowOfPost(id: string) {
+  const digits = id.match(/\d+/g)
+  const n = digits ? Number(digits[digits.length - 1].slice(-6)) : [...id].reduce((a, c) => a + c.charCodeAt(0), 0)
+  return n % TUNNEL.rows
+}
+
 // 사진이 적어도 띠가 끊겨 보이지 않도록 최소 칸 수 (같은 사진 반복)
 const MIN_SLOTS = 16
 
@@ -214,12 +221,14 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
       setRowAngles([...rowAnglesRef.current])
       setTick(Date.now())
 
-      const totalCards = userPostsRef.current.length
-      if (totalCards > 0 && typeof window !== 'undefined') {
-        // 화면 정중앙(각도 0°)에 가장 가까운 카드 = 새 사진이 들어갈 자리
-        const slots = totalCards * Math.ceil(MIN_SLOTS / totalCards)
+      const posts = userPostsRef.current
+      if (posts.length > 0 && typeof window !== 'undefined') {
+        // 가운데 줄에서 화면 정중앙에 가장 가까운 사진 = 새 사진이 들어갈 자리
+        let middle = posts.map((p, i) => ({ p, i })).filter(({ p }) => rowOfPost(p.id) === 1).map(({ i }) => i)
+        if (middle.length === 0) middle = posts.map((_, i) => i)
+        const slots = middle.length * Math.ceil(MIN_SLOTS / middle.length)
         const nearest = Math.round(-rowAnglesRef.current[1] / TUNNEL.step)
-        ;(window as unknown as { zzuggumiInsertIndex?: number }).zzuggumiInsertIndex = ((nearest % slots) + slots) % slots % totalCards
+        ;(window as unknown as { zzuggumiInsertIndex?: number }).zzuggumiInsertIndex = middle[(((nearest % slots) + slots) % slots) % middle.length]
       }
 
       animationFrameId = requestAnimationFrame(rotate)
@@ -637,9 +646,13 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   // 🌌 [2] 3D 터널(안쪽에서 보는 원통) 레이아웃
   //   가운데 카드는 멀리 작게, 양옆 카드는 가까이 크게 보이며 안쪽으로 휘어진다
   // -------------------------------------------------------------
-  const totalCards = userPosts.length
-  const slots = totalCards > 0 ? totalCards * Math.ceil(MIN_SLOTS / totalCards) : 0
-  const span = slots * TUNNEL.step
+  // 줄마다 다른 사진만 쓰도록 사진을 3줄에 나눈다 (사진 id 기준이라 새 사진이 올라와도 줄이 바뀌지 않음)
+  const rowItems: number[][] = Array.from({ length: TUNNEL.rows }, () => [])
+  userPosts.forEach((post, i) => rowItems[rowOfPost(post.id)].push(i))
+  // 사진이 아주 적어 비는 줄이 생기면 전체 사진으로 채운다
+  for (const items of rowItems) {
+    if (items.length === 0) items.push(...userPosts.map((_, i) => i))
+  }
   const { radius: R, step, viewerOffset } = TUNNEL
   const { P: perspective, g: gapWorld, cardW, cardH } = fitTunnel(containerWidth, band.height)
 
@@ -656,11 +669,13 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
         className="absolute inset-x-0 pointer-events-none flex items-center justify-center"
         style={{ top: band.top, height: band.height, perspective: `${perspective}px`, transformStyle: "preserve-3d" }}
       >
-        {Array.from({ length: slots * TUNNEL.rows }, (_, n) => {
-          // 3줄: 가운데 줄(row 0) + 위·아래 줄. 위아래 줄은 반 칸 어긋나게, 다른 사진부터 시작
-          const row = Math.floor(n / slots) - Math.floor(TUNNEL.rows / 2)
-          const k = n % slots
-          const postIndex = (k + row * Math.floor(totalCards / TUNNEL.rows) + totalCards * TUNNEL.rows) % totalCards
+        {userPosts.length > 0 && rowItems.flatMap((items, rowIdx) => {
+          // 3줄: 위(-1)·가운데(0)·아래(1). 위아래 줄은 반 칸 어긋나게
+          const row = rowIdx - Math.floor(TUNNEL.rows / 2)
+          const slots = items.length * Math.ceil(MIN_SLOTS / items.length)
+          const span = slots * step
+          return Array.from({ length: slots }, (_, k) => {
+          const postIndex = items[k % items.length]
           const post = userPosts[postIndex]
           const rowY = row * (cardH + gapWorld)
 
@@ -672,10 +687,12 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
           const cos = Math.cos((theta * Math.PI) / 180)
           // 보는 사람과의 거리 (반지름 기준). 너무 가까우면 화면 밖이라 숨긴다
           const depth = cos - viewerOffset
-          const visible = depth > TUNNEL.minDepth
+          // 사진의 가장 가까운 모서리(반 칸 바깥)까지 보는 사람 앞에 있어야 보여준다 (원근이 뒤집혀 화면을 덮는 것 방지)
+          const nearEdgeDepth = Math.cos(((Math.abs(theta) + step / 2) * Math.PI) / 180) - viewerOffset
+          const visible = depth > TUNNEL.minDepth && nearEdgeDepth > 0.01
 
           const age = tick - post.createdAt
-          const isNewUpload = row === 0 && post.createdAt > 0 && age < 2700
+          const isNewUpload = post.createdAt > 0 && age < 2700
 
           // e: 0 = 화면 앞 가운데(새 업로드 등장), 1 = 터널 벽의 제자리
           let e = 1
@@ -695,7 +712,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
           // 등장 위치: 화면 폭의 60% 정도로 크게
           const introDepth = (cardW * perspective) / Math.max(1, containerWidth * 0.6)
           const z = perspective + viewerOffset * R * e - introDepth * (1 - e)
-          const transformStr = `translateY(${rowY}px) translateZ(${z}px) rotateY(${-theta * e}deg) translateZ(${-R * e}px)`
+          const transformStr = `translateY(${rowY * e}px) translateZ(${z}px) rotateY(${-theta * e}deg) translateZ(${-R * e}px)`
           const zIndexVal = isNewUpload ? 2000 : Math.round((2 - depth) * 100)
 
           return (
@@ -730,6 +747,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
               </div>
             </div>
           )
+          })
         })}
       </div>
     </div>
