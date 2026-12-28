@@ -132,7 +132,6 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
 
   const [showStampToast, setShowStampToast] = useState(false)
   // 투표 모달: 투표하지 않은 게시물이 나오면 한 번 띄운다
-  const [dismissedPolls, setDismissedPolls] = useState<Set<string>>(new Set())
   const [pendingVote, setPendingVote] = useState<number | null>(null)
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null)
   const imageContainerRef = useRef<HTMLDivElement>(null)
@@ -155,14 +154,8 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
     !showTutorial &&
     !showExitModal &&
     !swipeOutDirection &&
-    votedOptions[activeQueuePost.id] === undefined &&
-    !dismissedPolls.has(activeQueuePost.id)
-
-  const closePollModal = () => {
-    if (!activeQueuePost) return
-    setDismissedPolls(prev => new Set(prev).add(activeQueuePost.id))
-    setPendingVote(null)
-  }
+    // 투표가 있는 사진은 투표해야만 넘길 수 있다 (취소 없음)
+    votedOptions[activeQueuePost.id] === undefined
 
   const submitPollModal = () => {
     if (!activeQueuePost || pendingVote === null) return
@@ -480,7 +473,14 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
 
     return (
       <div className="fixed inset-0 bg-white z-50 flex flex-col overflow-hidden">
-        <Header variant="sub" onClose={handleCloseFeedback} closeDisabled={showTutorial} />
+        <Header
+          variant="sub"
+          onClose={handleCloseFeedback}
+          closeDisabled={showTutorial}
+          // 투표 모달이 떠 있어도 X로 나갈 수는 있게 모달 위에 두고, 배경처럼 어둡게 보이게 한다
+          zIndex={isPollModalOpen ? "z-[105]" : undefined}
+          className={isPollModalOpen ? "after:absolute after:inset-0 after:bg-black/40 after:pointer-events-none" : ""}
+        />
 
         {/* 알림형 토스트 (Figma "알림형") */}
         <div
@@ -628,7 +628,6 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
               })}
             </div>
             <ModalActions>
-              <Button variant="secondary" onClick={closePollModal}>취소</Button>
               <Button onClick={submitPollModal} disabled={pendingVote === null}>등록</Button>
             </ModalActions>
           </Modal>
