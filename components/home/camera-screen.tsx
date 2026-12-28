@@ -1,7 +1,7 @@
 "use client"
 
-import { X } from "lucide-react"
 import { Icon } from "@/components/common/icon"
+import { Header } from "@/components/home/header"
 import { useEffect, useRef, useState } from "react"
 
 interface CameraScreenProps {
@@ -18,10 +18,17 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment")
 
   const [zoomLevel, setZoomLevel] = useState<number>(1)
-  // 0.5x는 기기 카메라가 광각 줌(zoom constraint)을 지원할 때만 보여준다
-  const [supportsUltraWide, setSupportsUltraWide] = useState(false)
-  const [isUltraWide, setIsUltraWide] = useState(false)
-  const zoomLevels = supportsUltraWide ? [0.5, 1, 2, 3] : [1, 2, 3]
+
+  // 0.5x(초광각) 지원 방식
+  // - "device": 카메라 목록에 초광각 렌즈가 따로 있음 (아이폰 사파리 등) → 그 렌즈로 바꿔 켠다
+  // - "zoom": 카메라가 0.5배 줌을 지원함 (일부 안드로이드) → 줌 값을 바꾼다
+  // - null: 지원 안 함 → 0.5x 버튼을 숨긴다
+  const [ultraWideMode, setUltraWideMode] = useState<"device" | "zoom" | null>(null)
+  const ultraWideDeviceIdRef = useRef<string | null>(null)
+  const [lens, setLens] = useState<"main" | "ultra">("main")
+  const [isZoomUltraWide, setIsZoomUltraWide] = useState(false)
+  const isUltraWide = lens === "ultra" || isZoomUltraWide
+  const zoomLevels = ultraWideMode ? [0.5, 1, 2, 3] : [1, 2, 3]
 
   const initialDistance = useRef<number | null>(null)
   const initialZoom = useRef<number>(1)
@@ -37,23 +44,34 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
       }
       setIsReady(false)
       setIsLandscapeStream(false)
-      setSupportsUltraWide(false)
-      setIsUltraWide(false)
+
+      const ultraWideId = ultraWideDeviceIdRef.current
+      const useUltraWideDevice = lens === "ultra" && facingMode === "environment" && !!ultraWideId
 
       try {
         // height 제약을 제거해 Safari가 망원(2x) 렌즈 대신 광각(1x) 렌즈를 선택하도록 한다.
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: facingMode,
-            width: { ideal: 1080 },
-          }
+          video: useUltraWideDevice
+            ? { deviceId: { exact: ultraWideId! }, width: { ideal: 1080 } }
+            : { facingMode: facingMode, width: { ideal: 1080 } },
         })
 
         streamRef.current = stream
 
-        const track = stream.getVideoTracks()[0]
-        const caps = track?.getCapabilities?.() as (MediaTrackCapabilities & { zoom?: { min: number } }) | undefined
-        if (caps?.zoom && caps.zoom.min <= 0.5) setSupportsUltraWide(true)
+        // 기본(1x) 후면 카메라가 켜졌을 때 초광각 지원 여부를 확인한다
+        if (facingMode === "environment" && lens === "main") {
+          const devices = await navigator.mediaDevices.enumerateDevices()
+          const ultraWide = devices.find(
+            d => d.kind === "videoinput" &&
+              /ultra\s*wide|울트라\s*와이드|초광각/i.test(d.label) &&
+              !/front|전면/i.test(d.label)
+          )
+          ultraWideDeviceIdRef.current = ultraWide?.deviceId ?? null
+
+          const caps = stream.getVideoTracks()[0]?.getCapabilities?.() as
+            (MediaTrackCapabilities & { zoom?: { min: number } }) | undefined
+          setUltraWideMode(ultraWide ? "device" : caps?.zoom && caps.zoom.min <= 0.5 ? "zoom" : null)
+        }
 
         if (videoRef.current) {
           videoRef.current.srcObject = stream
@@ -69,6 +87,13 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
         }
       } catch (err) {
         console.error("Camera access error:", err)
+        if (useUltraWideDevice) {
+          // 초광각 렌즈를 못 켜면 1x로 되돌린다
+          ultraWideDeviceIdRef.current = null
+          setUltraWideMode(null)
+          setLens("main")
+          return
+        }
         setError("카메라에 접근할 수 없습니다")
       }
     }
@@ -80,7 +105,7 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
         streamRef.current.getTracks().forEach(track => track.stop())
       }
     }
-  }, [facingMode])
+  }, [facingMode, lens])
 
   const handleClose = () => {
     if (streamRef.current) {
@@ -157,17 +182,32 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
   }
 
   const selectZoom = async (level: number) => {
-    const track = streamRef.current?.getVideoTracks()[0]
-    const wantUltraWide = level < 1
-    if (track && (wantUltraWide || isUltraWide)) {
+    if (level < 1) {
+      if (ultraWideMode === "device") {
+        setLens("ultra")
+      } else if (ultraWideMode === "zoom") {
+        try {
+          await streamRef.current?.getVideoTracks()[0]?.applyConstraints({ advanced: [{ zoom: level } as MediaTrackConstraintSet] })
+          setIsZoomUltraWide(true)
+        } catch (e) {
+          console.error(e)
+          return
+        }
+      }
+      setZoomLevel(1)
+      return
+    }
+
+    if (lens === "ultra") setLens("main")
+    if (isZoomUltraWide) {
       try {
-        await track.applyConstraints({ advanced: [{ zoom: wantUltraWide ? level : 1 } as MediaTrackConstraintSet] })
-        setIsUltraWide(wantUltraWide)
+        await streamRef.current?.getVideoTracks()[0]?.applyConstraints({ advanced: [{ zoom: 1 } as MediaTrackConstraintSet] })
       } catch (e) {
         console.error(e)
       }
+      setIsZoomUltraWide(false)
     }
-    setZoomLevel(wantUltraWide ? 1 : level)
+    setZoomLevel(level)
   }
 
   const isZoomSelected = (level: number) =>
@@ -176,6 +216,9 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
   const toggleCamera = () => {
     setFacingMode(prev => prev === "environment" ? "user" : "environment")
     setZoomLevel(1)
+    setLens("main")
+    setIsZoomUltraWide(false)
+    setUltraWideMode(null)
   }
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -223,12 +266,16 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
 
   return (
     <div
-      className="fixed inset-0 bg-black z-50 overflow-hidden"
+      className="fixed inset-0 bg-black z-50 overflow-hidden flex flex-col"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
     >
+      {/* 다른 화면과 같은 상단바: 가운데 로고 + 오른쪽 닫기 */}
+      <Header variant="sub" onClose={handleClose} />
+
+      <div className="relative flex-1 min-h-0 overflow-hidden">
       <div className="absolute inset-0 w-full h-full bg-black">
         {error ? (
           <div className="absolute inset-0 flex items-center justify-center">
@@ -248,15 +295,7 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
 
       <div className="relative z-10 flex flex-col h-full justify-between pointer-events-none">
 
-        <div className="p-4 flex justify-end items-center pointer-events-auto">
-          <button
-            onClick={handleClose}
-            className="w-10 h-10 flex items-center justify-center bg-black/20 rounded-full backdrop-blur-md transition-[background-color,transform] duration-150 hover:bg-black/35 active:bg-black/50 active:scale-95"
-            aria-label="카메라 닫기"
-          >
-            <X className="w-6 h-6 text-white" strokeWidth={1.5} />
-          </button>
-        </div>
+        <div aria-hidden />
 
         <div
           className="relative flex flex-col items-center gap-5 w-full pointer-events-auto"
@@ -302,6 +341,7 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
             <Icon name="repeat" />
           </button>
         </div>
+      </div>
       </div>
 
       <canvas ref={canvasRef} className="hidden" />
