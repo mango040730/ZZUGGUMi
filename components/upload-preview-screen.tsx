@@ -242,9 +242,19 @@ export function UploadPreviewScreen({
         img.src = capturedImage
       })
 
-      const { clientWidth } = container
-      const outWidth = img.width
-      const outHeight = img.height
+      // 카드 비율이 기기마다 달라서, 화면에 보이는 영역(object-cover 가운데)만 잘라 올린다
+      const { clientWidth, clientHeight } = container
+      const cardAspect = clientWidth / clientHeight
+      let sx = 0, sy = 0, sw = img.width, sh = img.height
+      if (img.width / img.height > cardAspect) {
+        sw = img.height * cardAspect
+        sx = (img.width - sw) / 2
+      } else {
+        sh = img.width / cardAspect
+        sy = (img.height - sh) / 2
+      }
+      const outWidth = Math.round(sw)
+      const outHeight = Math.round(sh)
       const canvas = document.createElement("canvas")
       canvas.width = outWidth
       canvas.height = outHeight
@@ -254,7 +264,7 @@ export function UploadPreviewScreen({
         return
       }
 
-      ctx.drawImage(img, 0, 0, outWidth, outHeight)
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outWidth, outHeight)
 
       if (strokes.length > 0 || currentStroke.length > 0) {
         const strokeScale = outWidth / clientWidth
@@ -278,7 +288,7 @@ export function UploadPreviewScreen({
         if (smallCtx && mosaicCtx) {
           smallCtx.imageSmoothingEnabled = true
           smallCtx.imageSmoothingQuality = "high"
-          smallCtx.drawImage(img, 0, 0, outWidth, outHeight, 0, 0, smallW, smallH)
+          smallCtx.drawImage(img, sx, sy, sw, sh, 0, 0, smallW, smallH)
 
           // smooth upsample → blur effect (not pixelation)
           mosaicCtx.imageSmoothingEnabled = true
@@ -336,11 +346,11 @@ export function UploadPreviewScreen({
     <div className="fixed inset-0 bg-white z-50 flex flex-col overflow-hidden">
       <Header variant="sub" showLogo={isTextModalOpen && step === "text"} onClose={onClose} />
 
-      {/* 사진 카드 (Figma 350×640, 라운드 12) */}
-      <div className="flex-1 min-h-0 flex justify-center items-start px-5 pt-10">
+      {/* 사진 카드: 좌우 20px 여백에 꽉 맞추고 세로는 남는 공간을 채움 (라운드 12) */}
+      <div className="flex-1 min-h-0 flex px-5 pt-10">
         <div
           ref={containerRef}
-          className={`relative h-full max-h-[640px] aspect-[350/640] max-w-full bg-line rounded-xl overflow-hidden ${isToolMode ? "touch-none cursor-crosshair" : ""}`}
+          className={`relative w-full h-full bg-line rounded-xl overflow-hidden ${isToolMode ? "touch-none cursor-crosshair" : ""}`}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}

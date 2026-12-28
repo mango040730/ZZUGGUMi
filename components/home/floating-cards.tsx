@@ -414,11 +414,11 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
         </div>
 
         <div
-          className="flex-1 min-h-0 flex items-start justify-center px-5 pt-8"
+          className="flex-1 min-h-0 flex px-5 pt-8"
           style={{ paddingBottom: "max(24px, env(safe-area-inset-bottom))" }}
         >
-          {/* Figma "Frame 65": 개수 줄(16) + 간격 12 + 사진 카드(350×640) */}
-          <div className="flex flex-col gap-3 h-full max-h-[668px] aspect-[350/668] max-w-full">
+          {/* Figma "Frame 65": 개수 줄(16) + 간격 12 + 사진 카드 (좌우 20px 여백에 꽉, 세로는 남는 공간) */}
+          <div className="flex flex-col gap-3 w-full h-full">
             <div className="flex items-center gap-3 h-4 shrink-0">
               <ReactionCount icon="thumbs-up-sm" count={activePost.upCount ?? 0} />
               <ReactionCount icon="thumbs-down-sm" count={activePost.downCount ?? 0} />
