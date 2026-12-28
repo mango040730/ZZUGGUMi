@@ -30,8 +30,36 @@ interface FloatingCardsProps {
 
 // 홈 3D 터널 설정
 //  step: 카드 사이 각도, radius: 원통 반지름(px), viewerOffset: 보는 위치(원통 중심보다 앞쪽, 반지름 비율)
-//  perspectiveRatio: 화면 폭 대비 원근 거리, fill: 카드가 칸을 채우는 비율, minDepth: 이보다 가까우면 숨김
-const TUNNEL = { step: 9, radius: 1000, viewerOffset: 0.616, perspectiveRatio: 0.21, fill: 0.9, minDepth: 0.03, rows: 3, rowGap: 0.1 }
+//  gap: 가운데 기준 사진 사이 간격(px), margin: 상단바·카메라 버튼과의 여백(px), minDepth: 이보다 가까우면 숨김
+const TUNNEL = { step: 9, radius: 1000, viewerOffset: 0.616, gap: 16, margin: 20, minDepth: 0.03, rows: 3, aspect: 1.5 }
+
+// 3줄 묶음이 화면 양 끝(가장 크게 보이는 곳)에서도 band 높이 안에 들어오도록 원근 거리를 찾는다
+function fitTunnel(width: number, bandH: number) {
+  const { radius: R, step, viewerOffset: off, gap, rows, aspect } = TUNNEL
+  const chord = 2 * R * Math.sin(((step / 2) * Math.PI) / 180)
+  const layout = (P: number) => {
+    const g = (gap * R * (1 - off)) / P // 가운데에서 gap(px)로 보이는 실제 간격
+    const cardW = Math.max(1, chord - g)
+    const cardH = cardW * aspect
+    const stackH = rows * cardH + (rows - 1) * g
+    // 화면 끝(x = width/2)에 오는 각도
+    let lo = 0, hi = Math.acos(off) - 1e-4
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2
+      if ((P * Math.sin(mid)) / (Math.cos(mid) - off) < width / 2) lo = mid
+      else hi = mid
+    }
+    const edgeH = (stackH * P) / (R * (Math.cos(lo) - off))
+    return { P, g, cardW, cardH, edgeH }
+  }
+  let lo = 5, hi = 5000
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2
+    if (layout(mid).edgeH < bandH) lo = mid
+    else hi = mid
+  }
+  return layout(lo)
+}
 // 사진이 적어도 띠가 끊겨 보이지 않도록 최소 칸 수 (같은 사진 반복)
 const MIN_SLOTS = 16
 
@@ -63,6 +91,8 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   const angleRef = useRef(0)
   const containerRef = useRef<HTMLDivElement>(null)
   const [containerWidth, setContainerWidth] = useState(390)
+  // 상단바 아래 20px ~ 카메라 버튼 위 20px 영역
+  const [band, setBand] = useState({ top: 20, height: 500 })
   
   const [tick, setTick] = useState(0)
   const userPostsRef = useRef(userPosts)
@@ -187,7 +217,16 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
-    const ro = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width))
+    const measure = () => {
+      const rect = el.getBoundingClientRect()
+      setContainerWidth(rect.width)
+      const camera = document.querySelector('[aria-label="사진 찍기"]')
+      const bottom = camera ? camera.getBoundingClientRect().top - rect.top : rect.height
+      const top = TUNNEL.margin
+      setBand({ top, height: Math.max(100, bottom - TUNNEL.margin - top) })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
   }, [selectedPost])
@@ -571,9 +610,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   const slots = totalCards > 0 ? totalCards * Math.ceil(MIN_SLOTS / totalCards) : 0
   const span = slots * TUNNEL.step
   const { radius: R, step, viewerOffset } = TUNNEL
-  const perspective = Math.max(20, containerWidth * TUNNEL.perspectiveRatio)
-  const cardW = 2 * R * Math.sin(((step / 2) * Math.PI) / 180) * TUNNEL.fill
-  const cardH = cardW * 1.5
+  const { P: perspective, g: gapWorld, cardW, cardH } = fitTunnel(containerWidth, band.height)
 
   return (
     <div
@@ -585,8 +622,8 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
       onPointerCancel={handleCarouselPointerUp}
     >
       <div
-        className="absolute inset-0 w-full h-full pointer-events-none flex items-center justify-center -translate-y-[6%]"
-        style={{ perspective: `${perspective}px`, transformStyle: "preserve-3d" }}
+        className="absolute inset-x-0 pointer-events-none flex items-center justify-center"
+        style={{ top: band.top, height: band.height, perspective: `${perspective}px`, transformStyle: "preserve-3d" }}
       >
         {Array.from({ length: slots * TUNNEL.rows }, (_, n) => {
           // 3줄: 가운데 줄(row 0) + 위·아래 줄. 위아래 줄은 반 칸 어긋나게, 다른 사진부터 시작
@@ -594,7 +631,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
           const k = n % slots
           const postIndex = (k + row * Math.floor(totalCards / TUNNEL.rows) + totalCards * TUNNEL.rows) % totalCards
           const post = userPosts[postIndex]
-          const rowY = row * cardH * (1 + TUNNEL.rowGap)
+          const rowY = row * (cardH + gapWorld)
 
           // 띠가 끝없이 이어지도록 -span/2 ~ span/2 범위로 감싼다
           let theta = (k * step + row * (step / 2) + autoAngle) % span
