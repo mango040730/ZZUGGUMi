@@ -60,6 +60,8 @@ function fitTunnel(width: number, bandH: number) {
   }
   return layout(lo)
 }
+// 가만히 있을 때 줄마다 흐르는 속도 (도/프레임): 위는 오른쪽, 가운데는 왼쪽, 아래는 오른쪽으로 조금 빠르게
+const ROW_DRIFT = [0.012, -0.008, 0.018]
 // 사진이 적어도 띠가 끊겨 보이지 않도록 최소 칸 수 (같은 사진 반복)
 const MIN_SLOTS = 16
 
@@ -87,8 +89,11 @@ function ReactionCount({ icon, count }: { icon: "thumbs-up-sm" | "thumbs-down-sm
 }
 
 export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCardsProps) {
-  const [autoAngle, setAutoAngle] = useState(0)
-  const angleRef = useRef(0)
+  // 줄마다 따로 움직인다 (위·가운데·아래)
+  const [rowAngles, setRowAngles] = useState<number[]>([0, 0, 0])
+  const rowAnglesRef = useRef<number[]>([0, 0, 0])
+  const rowVelocityRef = useRef<number[]>([0, 0, 0])
+  const dragRowRef = useRef(1)
   const containerRef = useRef<HTMLDivElement>(null)
   const [containerWidth, setContainerWidth] = useState(390)
   // 상단바 아래 20px ~ 카메라 버튼 위 20px 영역
@@ -157,7 +162,6 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   const isSwipingRef = useRef(false)
   const carouselDragRef = useRef(false)
   const carouselLastXRef = useRef(0)
-  const carouselVelocityRef = useRef(0)
   const carouselTotalDragRef = useRef(0)
   const carouselWasDraggedRef = useRef(false)
 
@@ -187,19 +191,26 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
     let animationFrameId: number
 
     const rotate = () => {
-      if (!carouselDragRef.current && Math.abs(carouselVelocityRef.current) > 0.01) {
-        carouselVelocityRef.current *= 0.92
-        angleRef.current += carouselVelocityRef.current
+      // 줄마다: 손을 떼면 관성으로 미끄러지고, 멈춰 있을 땐 줄마다 다른 방향·속도로 천천히 흐른다
+      for (let r = 0; r < TUNNEL.rows; r++) {
+        const isDraggingRow = carouselDragRef.current && dragRowRef.current === r
+        if (isDraggingRow) continue
+        const v = rowVelocityRef.current[r]
+        if (Math.abs(v) > 0.01) {
+          rowVelocityRef.current[r] = v * 0.92
+          rowAnglesRef.current[r] += rowVelocityRef.current[r]
+        } else {
+          rowAnglesRef.current[r] += ROW_DRIFT[r]
+        }
       }
-
-      setAutoAngle(angleRef.current)
+      setRowAngles([...rowAnglesRef.current])
       setTick(Date.now())
 
       const totalCards = userPostsRef.current.length
       if (totalCards > 0 && typeof window !== 'undefined') {
         // 화면 정중앙(각도 0°)에 가장 가까운 카드 = 새 사진이 들어갈 자리
         const slots = totalCards * Math.ceil(MIN_SLOTS / totalCards)
-        const nearest = Math.round(-angleRef.current / TUNNEL.step)
+        const nearest = Math.round(-rowAnglesRef.current[1] / TUNNEL.step)
         ;(window as unknown as { zzuggumiInsertIndex?: number }).zzuggumiInsertIndex = ((nearest % slots) + slots) % slots % totalCards
       }
 
@@ -257,11 +268,17 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
   }, [currentQueueIndex])
 
   const handleCarouselPointerDown = (e: React.PointerEvent) => {
+    // 누른 위치로 어느 줄을 움직일지 정한다 (가운데 기준 한 줄 높이로 구분)
+    const rect = e.currentTarget.getBoundingClientRect()
+    const { P, g, cardH } = fitTunnel(containerWidth, band.height)
+    const rowH = ((cardH + g) * P) / (TUNNEL.radius * (1 - TUNNEL.viewerOffset))
+    const offset = e.clientY - rect.top - band.top - band.height / 2
+    dragRowRef.current = offset < -rowH / 2 ? 0 : offset > rowH / 2 ? 2 : 1
+    rowVelocityRef.current[dragRowRef.current] = 0
     carouselDragRef.current = true
     carouselLastXRef.current = e.clientX
     carouselTotalDragRef.current = 0
     carouselWasDraggedRef.current = false
-    carouselVelocityRef.current = 0
     e.currentTarget.setPointerCapture(e.pointerId)
   }
 
@@ -273,10 +290,13 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
     if (carouselTotalDragRef.current > 5) {
       carouselWasDraggedRef.current = true
     }
-    const angleDelta = deltaX * 0.15
-    angleRef.current += angleDelta
-    carouselVelocityRef.current = angleDelta
-    setAutoAngle(angleRef.current)
+    // 가운데 사진이 손가락을 그대로 따라오도록 px → 각도 변환
+    const { P } = fitTunnel(containerWidth, band.height)
+    const angleDelta = (deltaX * (1 - TUNNEL.viewerOffset) * 180) / (Math.PI * P)
+    const r = dragRowRef.current
+    rowAnglesRef.current[r] += angleDelta
+    rowVelocityRef.current[r] = angleDelta
+    setRowAngles([...rowAnglesRef.current])
   }
 
   const handleCarouselPointerUp = () => {
@@ -634,7 +654,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
           const rowY = row * (cardH + gapWorld)
 
           // 띠가 끝없이 이어지도록 -span/2 ~ span/2 범위로 감싼다
-          let theta = (k * step + row * (step / 2) + autoAngle) % span
+          let theta = (k * step + row * (step / 2) + rowAngles[row + 1]) % span
           if (theta < -span / 2) theta += span
           if (theta >= span / 2) theta -= span
 
