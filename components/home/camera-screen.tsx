@@ -42,8 +42,8 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach(track => track.stop())
       }
+      // 렌즈 전환 중에는 영상을 숨겨 빈 비디오(작은 사각형)가 보이지 않게 한다
       setIsReady(false)
-      setIsLandscapeStream(false)
 
       const ultraWideId = ultraWideDeviceIdRef.current
       const useUltraWideDevice = lens === "ultra" && facingMode === "environment" && !!ultraWideId
@@ -78,11 +78,9 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
           videoRef.current.onloadedmetadata = () => {
             const v = videoRef.current!
             // 스트림이 가로이고 화면이 세로이면 회전 모드 활성화
-            if (v.videoWidth > v.videoHeight && window.innerWidth < window.innerHeight) {
-              setIsLandscapeStream(true)
-            }
-            v.play()
-            setIsReady(true)
+            setIsLandscapeStream(v.videoWidth > v.videoHeight && window.innerWidth < window.innerHeight)
+            // 실제로 화면이 재생되기 시작한 뒤에 영상을 보여준다
+            v.play().catch(() => {}).finally(() => setIsReady(true))
           }
         }
       } catch (err) {
@@ -287,7 +285,7 @@ export function CameraScreen({ onClose, onCapture }: CameraScreenProps) {
             autoPlay
             playsInline
             muted
-            className={`${isLandscapeStream ? "" : "absolute inset-0 w-full h-full object-cover"} transition-transform duration-75 ease-out`}
+            className={`${isLandscapeStream ? "" : "absolute inset-0 w-full h-full object-cover"} transition-[transform,opacity] duration-75 ease-out ${isReady ? "opacity-100" : "opacity-0"}`}
             style={videoStyle}
           />
         )}
