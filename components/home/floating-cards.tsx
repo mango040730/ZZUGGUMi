@@ -318,9 +318,18 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
     setRowAngles([...rowAnglesRef.current])
   }
 
-  const handleCarouselPointerUp = () => {
+  const handleCarouselPointerUp = (e: React.PointerEvent) => {
     lastInteractionRef.current[dragRowRef.current] = Date.now()
     carouselDragRef.current = false
+    // 드래그 없이 탭했으면 그 자리의 사진을 열어 쭈업/쭈따 화면으로 이동
+    // (드래그용 포인터 캡처 때문에 사진의 onClick 이 불리지 않으므로 좌표로 찾는다)
+    if (e.type === "pointerup" && !carouselWasDraggedRef.current) {
+      const card = document
+        .elementsFromPoint(e.clientX, e.clientY)
+        .map(el => el.closest<HTMLElement>("[data-post-index]"))
+        .find(Boolean)
+      if (card) handleCardClick(Number(card.dataset.postIndex))
+    }
   }
 
   const handleCardClick = (startIndex: number) => {
@@ -718,10 +727,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
           return (
             <div
               key={`${post.id}-${row}-${k}`}
-              onClick={() => {
-                if (carouselWasDraggedRef.current) return
-                if (Math.abs(theta) < 45 || isNewUpload) handleCardClick(postIndex)
-              }}
+              data-post-index={postIndex}
               className="absolute origin-center pointer-events-auto cursor-pointer"
               style={{
                 width: cardW,
