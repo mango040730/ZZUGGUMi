@@ -464,7 +464,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
                 {/* 위로 밀기: 쭈업 (Figma "쭈업") */}
                 {upOpacity > 0 && (
                   <div
-                    className="absolute inset-0 z-30 flex items-start justify-center px-6 py-20 bg-gradient-to-b from-brand to-brand/20 pointer-events-none"
+                    className="absolute inset-0 z-30 flex items-center justify-center px-6 py-20 bg-gradient-to-b from-brand to-brand/20 pointer-events-none"
                     style={{ opacity: upOpacity }}
                   >
                     <div className="flex items-center gap-1">
@@ -477,7 +477,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
                 {/* 아래로 밀기: 쭈따 (Figma "쭈따") */}
                 {downOpacity > 0 && (
                   <div
-                    className="absolute inset-0 z-30 flex items-end justify-center px-6 py-20 bg-gradient-to-t from-black to-black/20 pointer-events-none"
+                    className="absolute inset-0 z-30 flex items-center justify-center px-6 py-20 bg-gradient-to-t from-black to-black/20 pointer-events-none"
                     style={{ opacity: downOpacity }}
                   >
                     <div className="flex items-center gap-1">
