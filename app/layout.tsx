@@ -27,6 +27,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  // iOS는 16px보다 작은 입력창에 포커스하면 화면을 자동 확대한다 → 확대 막기 (앱처럼 고정)
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: 'cover',
   themeColor: '#ffffff',
 }
