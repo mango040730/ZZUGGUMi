@@ -57,8 +57,11 @@ const PollModal = ({
     initialOptions && initialOptions.length > 0 ? initialOptions : ["", ""]
   );
 
+  // 현재 칸이 모두 채워져 있고 3개 미만일 때만 추가 가능
+  const canAddOption = options.length < 3 && options.every(opt => opt.trim() !== "");
+
   const addOption = () => {
-    if (options.length < 3) setOptions([...options, ""]);
+    if (canAddOption) setOptions([...options, ""]);
   };
 
   const handleOptionChange = (index: number, value: string) => {
@@ -82,16 +85,20 @@ const PollModal = ({
             className="w-full px-4 py-3 rounded-lg bg-white border border-brand type-body-md text-black placeholder:text-subtle outline-none transition-shadow hover:shadow-[0_0_0_1px_var(--color-brand-line)] focus:shadow-[0_0_0_3px_var(--color-brand-soft)]"
           />
         ))}
-        {options.length < 3 && (
-          <button
-            type="button"
-            onClick={addOption}
-            aria-label="항목 추가"
-            className="w-full py-3 px-10 rounded-lg bg-white border border-dashed border-brand-line flex items-center justify-center transition-[background-color,transform] duration-150 hover:bg-brand-soft/50 active:bg-brand-soft active:scale-[0.98]"
-          >
-            <Icon name="plus" />
-          </button>
-        )}
+        {/* 추가 버튼: 항상 보이고, 지금 있는 칸을 모두 채우면(최대 3개 전) 주황색으로 활성화 */}
+        <button
+          type="button"
+          onClick={addOption}
+          disabled={!canAddOption}
+          aria-label="항목 추가"
+          className={`w-full py-3 px-10 rounded-lg bg-white border border-dashed flex items-center justify-center transition-[background-color,border-color,transform] duration-150 ${
+            canAddOption
+              ? "border-brand hover:bg-brand-soft/50 active:bg-brand-soft active:scale-[0.98]"
+              : "border-brand-line cursor-not-allowed"
+          }`}
+        >
+          <Icon name={canAddOption ? "plus-active" : "plus"} />
+        </button>
       </div>
 
       <ModalActions>

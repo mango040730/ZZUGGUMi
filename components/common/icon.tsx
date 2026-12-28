@@ -13,6 +13,7 @@ const ICONS = {
   inbox: 24,
   "arrow-right": 16,
   plus: 20,
+  "plus-active": 20,
   "thumbs-up-sm": 16,
   "thumbs-down-sm": 16,
   "thumbs-up-lg": 32,
