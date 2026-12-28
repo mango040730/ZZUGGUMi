@@ -10,12 +10,14 @@ interface HeaderProps {
   onClose?: () => void
   closeDisabled?: boolean
   className?: string
+  // 모달 위로 올려야 할 때 (예: 입력 모달이 떠 있어도 닫기 버튼을 누를 수 있게)
+  zIndex?: string
 }
 
-export function Header({ variant = "home", showLogo = true, onClose, closeDisabled, className }: HeaderProps) {
+export function Header({ variant = "home", showLogo = true, onClose, closeDisabled, className, zIndex = "z-40" }: HeaderProps) {
   return (
     <header
-      className={`relative z-40 flex items-center justify-between px-5 pb-4 bg-white shrink-0 ${className ?? ""}`}
+      className={`relative ${zIndex} flex items-center justify-between px-5 pb-4 bg-white shrink-0 ${className ?? ""}`}
       style={{ paddingTop: "max(16px, env(safe-area-inset-top))" }}
     >
       {variant === "home" ? (

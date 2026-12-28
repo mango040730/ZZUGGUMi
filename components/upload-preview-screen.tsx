@@ -170,6 +170,8 @@ export function UploadPreviewScreen({
   const [currentStroke, setCurrentStroke] = useState<{x: number, y: number}[]>([])
   const [isPointerDown, setIsPointerDown] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
+  // 사진을 찍은 뒤 X를 누르면 바로 나가지 않고 확인 모달(Figma "1번 나가기 모달")을 띄운다
+  const [isExitModalOpen, setIsExitModalOpen] = useState(false)
   
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -344,7 +346,7 @@ export function UploadPreviewScreen({
 
   return (
     <div className="fixed inset-0 bg-white z-50 flex flex-col overflow-hidden">
-      <Header variant="sub" showLogo={isTextModalOpen && step === "text"} onClose={onClose} />
+      <Header variant="sub" showLogo={isTextModalOpen && step === "text"} onClose={() => setIsExitModalOpen(true)} zIndex="z-[105]" />
 
       {/* 사진 카드: 좌우 20px 여백에 꽉 맞추고 세로는 남는 공간을 채움 (라운드 12) */}
       <div className="flex-1 min-h-0 flex px-5 pt-10">
@@ -399,6 +401,8 @@ export function UploadPreviewScreen({
         </div>
       </div>
 
+      {/* 나가기 확인 중에는 입력 모달을 숨긴다 (입력한 내용은 유지) */}
+      <div className={isExitModalOpen ? "hidden" : "contents"}>
       {/* 텍스트 입력/수정 모달 */}
       {isTextModalOpen && (
         <TextModal
@@ -426,6 +430,18 @@ export function UploadPreviewScreen({
             setIsPollModalOpen(false);
           }}
         />
+      )}
+      </div>
+
+      {/* 나가기 확인 모달 (Figma "1번 나가기 모달") — 다른 모달 위에 뜨도록 z-index를 높인다 */}
+      {isExitModalOpen && (
+        <Modal zIndex="z-[110]">
+          <ModalTitle title="삭제하시겠습니까?" description="작업한 먹물은 저장되지 않아요" />
+          <ModalActions>
+            <Button variant="secondary" onClick={onClose}>나가기</Button>
+            <Button onClick={() => setIsExitModalOpen(false)}>계속 진행 하기</Button>
+          </ModalActions>
+        </Modal>
       )}
     </div>
   )
