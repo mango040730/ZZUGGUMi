@@ -31,7 +31,7 @@ interface FloatingCardsProps {
 // 홈 3D 터널 설정
 //  step: 카드 사이 각도, radius: 원통 반지름(px), viewerOffset: 보는 위치(원통 중심보다 앞쪽, 반지름 비율)
 //  perspectiveRatio: 화면 폭 대비 원근 거리, fill: 카드가 칸을 채우는 비율, minDepth: 이보다 가까우면 숨김
-const TUNNEL = { step: 9, radius: 1000, viewerOffset: 0.774, perspectiveRatio: 0.107, fill: 0.9, minDepth: 0.02 }
+const TUNNEL = { step: 9, radius: 1000, viewerOffset: 0.616, perspectiveRatio: 0.21, fill: 0.9, minDepth: 0.03, rows: 3, rowGap: 0.1 }
 // 사진이 적어도 띠가 끊겨 보이지 않도록 최소 칸 수 (같은 사진 반복)
 const MIN_SLOTS = 16
 
@@ -588,11 +588,16 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
         className="absolute inset-0 w-full h-full pointer-events-none flex items-center justify-center -translate-y-[6%]"
         style={{ perspective: `${perspective}px`, transformStyle: "preserve-3d" }}
       >
-        {Array.from({ length: slots }, (_, k) => {
-          const post = userPosts[k % totalCards]
+        {Array.from({ length: slots * TUNNEL.rows }, (_, n) => {
+          // 3줄: 가운데 줄(row 0) + 위·아래 줄. 위아래 줄은 반 칸 어긋나게, 다른 사진부터 시작
+          const row = Math.floor(n / slots) - Math.floor(TUNNEL.rows / 2)
+          const k = n % slots
+          const postIndex = (k + row * Math.floor(totalCards / TUNNEL.rows) + totalCards * TUNNEL.rows) % totalCards
+          const post = userPosts[postIndex]
+          const rowY = row * cardH * (1 + TUNNEL.rowGap)
 
           // 띠가 끝없이 이어지도록 -span/2 ~ span/2 범위로 감싼다
-          let theta = (k * step + autoAngle) % span
+          let theta = (k * step + row * (step / 2) + autoAngle) % span
           if (theta < -span / 2) theta += span
           if (theta >= span / 2) theta -= span
 
@@ -602,7 +607,7 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
           const visible = depth > TUNNEL.minDepth
 
           const age = tick - post.createdAt
-          const isNewUpload = post.createdAt > 0 && age < 2700
+          const isNewUpload = row === 0 && post.createdAt > 0 && age < 2700
 
           // e: 0 = 화면 앞 가운데(새 업로드 등장), 1 = 터널 벽의 제자리
           let e = 1
@@ -622,15 +627,15 @@ export function FloatingCards({ userPosts = [], onVote, onReaction }: FloatingCa
           // 등장 위치: 화면 폭의 60% 정도로 크게
           const introDepth = (cardW * perspective) / Math.max(1, containerWidth * 0.6)
           const z = perspective + viewerOffset * R * e - introDepth * (1 - e)
-          const transformStr = `translateZ(${z}px) rotateY(${-theta * e}deg) translateZ(${-R * e}px)`
+          const transformStr = `translateY(${rowY}px) translateZ(${z}px) rotateY(${-theta * e}deg) translateZ(${-R * e}px)`
           const zIndexVal = isNewUpload ? 2000 : Math.round((2 - depth) * 100)
 
           return (
             <div
-              key={`${post.id}-${k}`}
+              key={`${post.id}-${row}-${k}`}
               onClick={() => {
                 if (carouselWasDraggedRef.current) return
-                if (Math.abs(theta) < 45 || isNewUpload) handleCardClick(k % totalCards)
+                if (Math.abs(theta) < 45 || isNewUpload) handleCardClick(postIndex)
               }}
               className="absolute origin-center pointer-events-auto cursor-pointer"
               style={{
