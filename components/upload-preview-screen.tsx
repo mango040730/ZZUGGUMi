@@ -22,7 +22,7 @@ const TextModal = ({
   const submit = () => { if (text.trim()) onRegister(text.trim()); };
 
   return (
-    <Modal>
+    <Modal belowHeader>
       <p className="type-title-md text-black text-center">궁금한 것을 물어봐요</p>
 
       <input
@@ -77,7 +77,7 @@ const PollModal = ({
   };
 
   return (
-    <Modal>
+    <Modal belowHeader>
       <ModalTitle title="무엇을 투표하시겠어요?" description="최대 3개까지 선택지를 작성할 수 있습니다" />
 
       <div className="w-full flex flex-col gap-2">
@@ -346,7 +346,11 @@ export function UploadPreviewScreen({
 
   return (
     <div className="fixed inset-0 bg-white z-50 flex flex-col overflow-hidden">
-      <Header variant="sub" showLogo={isTextModalOpen && step === "text"} onClose={() => setIsExitModalOpen(true)} zIndex="z-[105]" />
+      <Header variant="sub" showLogo={isTextModalOpen && step === "text"} onClose={() => setIsExitModalOpen(true)}
+        zIndex="z-[105]"
+        // 입력 모달이 떠 있을 때도 X는 누를 수 있게 모달 위에 두되, 배경처럼 어둡게 보이게 한다
+        className={(isTextModalOpen || isPollModalOpen) && !isExitModalOpen ? "after:absolute after:inset-0 after:bg-black/40 after:pointer-events-none" : ""}
+      />
 
       {/* 사진 카드: 좌우 20px 여백에 꽉 맞추고 세로는 남는 공간을 채움 (라운드 12) */}
       <div className="flex-1 min-h-0 flex px-5 pt-10">
